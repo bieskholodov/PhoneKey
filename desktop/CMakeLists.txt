@@ -1,0 +1,176 @@
+cmake_minimum_required(VERSION 3.22)
+project(pcbu_desktop)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+include(FindQtInstallation)
+if(NOT DEFINED QT_BASE_DIR)
+    find_qt_installation(QT_BASE_DIR)
+else()
+    message(STATUS "Qt installation: ${QT_BASE_DIR}")
+endif()
+
+if(WIN32)
+    set(QT_HOST_PATH "${QT_BASE_DIR}/msvc2022_64")
+    if(TARGET_ARCH STREQUAL "x64")
+        set(CMAKE_PREFIX_PATH "${QT_BASE_DIR}/msvc2022_64")
+    elseif(TARGET_ARCH STREQUAL "arm64")
+        set(CMAKE_PREFIX_PATH "${QT_BASE_DIR}/msvc2022_arm64")
+    else()
+        message(FATAL_ERROR "Invalid TARGET_ARCH.")
+    endif()
+elseif(LINUX)
+    if(TARGET_ARCH STREQUAL "x64")
+        set(CMAKE_PREFIX_PATH "${QT_BASE_DIR}/gcc_64")
+    elseif(TARGET_ARCH STREQUAL "arm64")
+        set(CMAKE_PREFIX_PATH "${QT_BASE_DIR}/gcc_arm64")
+    else()
+        message(FATAL_ERROR "Invalid TARGET_ARCH.")
+    endif()
+elseif(APPLE)
+    set(CMAKE_PREFIX_PATH "${QT_BASE_DIR}/macos")
+endif()
+
+find_package(Qt6 COMPONENTS Core Gui Quick QuickControls2 REQUIRED)
+qt_standard_project_setup()
+qt_policy(SET QTP0004 NEW)
+
+if(WIN32)
+    add_compile_definitions(WINDOWS _WIN32_WINNT=0x0A00)
+    set(PLATFORM_SRC
+            src/winres.rc)
+elseif(APPLE)
+    add_compile_definitions(APPLE)
+elseif(UNIX)
+    add_compile_definitions(LINUX)
+endif()
+
+include_directories(src src/ui src/ui/helpers src/ui/models)
+set(QML_FILES
+        qml/MainWindow.qml
+        qml/AboutWindow.qml
+        qml/LogsWindow.qml
+        qml/base/Form.qml
+        qml/base/StepForm.qml
+        qml/base/StepButtons.qml
+
+        qml/forms/MainForm.qml
+        qml/forms/SettingsForm.qml
+        qml/forms/LoadingForm.qml
+
+        qml/pairing/PairingPasswordForm.qml
+        qml/pairing/PairingMethodForm.qml
+        qml/pairing/PairingBTSelectForm.qml
+        qml/pairing/PairingBTPairForm.qml
+        qml/pairing/PairingQRForm.qml
+)
+set(UI_SRC_FILES
+        src/ui/MainWindow.h
+        src/ui/MainWindow.cpp
+        src/ui/PairingForm.h
+        src/ui/PairingForm.cpp
+        src/ui/SettingsForm.cpp
+        src/ui/SettingsForm.h
+        src/ui/LogsWindow.cpp
+        src/ui/LogsWindow.h
+        src/ui/UpdaterWindow.cpp
+        src/ui/UpdaterWindow.h
+        src/ui/UnlockTestWindow.cpp
+        src/ui/UnlockTestWindow.h
+        src/ui/SshServersWindow.cpp
+        src/ui/SshServersWindow.h
+
+        src/ui/models/DevicesTableModel.cpp
+        src/ui/models/DevicesTableModel.h
+        src/ui/models/SshServersTableModel.cpp
+        src/ui/models/SshServersTableModel.h
+        src/ui/models/SshDeviceListModel.cpp
+        src/ui/models/SshDeviceListModel.h
+        src/ui/models/UserListModel.cpp
+        src/ui/models/UserListModel.h
+        src/ui/models/NetworkListModel.cpp
+        src/ui/models/NetworkListModel.h
+        src/ui/helpers/I18nWrapper.cpp
+        src/ui/helpers/I18nWrapper.h
+)
+qt_add_executable(pcbu_desktop
+        qml/resources.qrc
+        res/resources.qrc
+
+        src/main.cpp
+        ${PLATFORM_SRC}
+)
+qt_add_qml_module(pcbu_desktop
+        URI PulseUnlock
+        VERSION 1.0
+        QML_FILES
+        ${QML_FILES}
+        SOURCES
+        ${UI_SRC_FILES}
+        RESOURCE_PREFIX "/qt/qml/"
+)
+target_link_libraries(pcbu_desktop PRIVATE
+        Qt::Core
+        Qt::Gui
+        Qt::Quick
+        Qt::QuickControls2
+        pcbu_common_desktop
+)
+
+add_custom_command(TARGET pcbu_desktop POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy
+            $<TARGET_FILE:pcbu_elevator>
+            $<TARGET_FILE_DIR:pcbu_desktop>
+    COMMENT "Copying elevator..."
+)
+set_property(TARGET pcbu_desktop APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:pcbu_elevator>)
+
+if(PCBU_BUILD_CLI AND NOT WIN32)
+    add_custom_command(TARGET pcbu_desktop POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+                $<TARGET_FILE:pcbu_cli>
+                $<TARGET_FILE_DIR:pcbu_desktop>
+        COMMENT "Copying CLI..."
+    )
+    set_property(TARGET pcbu_desktop APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:pcbu_cli>)
+endif()
+
+if(APPLE)
+    include(MacAppIcon)
+    add_mac_app_icon(pcbu_desktop)
+    add_custom_command(TARGET pcbu_desktop POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_BUNDLE_CONTENT_DIR:pcbu_desktop>/Library/PulseUnlockAgent.app
+        COMMAND ditto $<TARGET_BUNDLE_DIR:PulseUnlockAgent> $<TARGET_BUNDLE_CONTENT_DIR:pcbu_desktop>/Library/PulseUnlockAgent.app
+        COMMENT "Copying lock screen agent..."
+    )
+    set_property(TARGET pcbu_desktop APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:PulseUnlockAgent>)
+endif()
+
+set_target_properties(pcbu_desktop PROPERTIES
+        WIN32_EXECUTABLE TRUE
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME PulseUnlock
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.meisapps.PulseUnlock
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${CMAKE_PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${CMAKE_PROJECT_VERSION}
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/pkg/mac/Info.plist
+)
+install(TARGETS pcbu_desktop
+        BUNDLE  DESTINATION .
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+
+if(WIN32)
+    add_version_resource(pcbu_desktop "PulseUnlock")
+    add_custom_command(TARGET pcbu_desktop POST_BUILD
+            COMMAND Qt6::windeployqt
+            --dir "$<TARGET_FILE_DIR:pcbu_desktop>"
+            --qmldir "${CMAKE_SOURCE_DIR}/desktop/qml/"
+            "$<TARGET_FILE:pcbu_desktop>"
+            COMMENT "Deploying Qt runtime dependencies..."
+    )
+endif()

@@ -1,0 +1,5 @@
+LIBRARY win_pulseunlock.dll
+
+EXPORTS
+    DllCanUnloadNow                                 PRIVATE
+    DllGetClassObject                               PRIVATE

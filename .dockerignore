@@ -1,0 +1,8 @@
+**/.DS_Store
+.idea
+cmake-build-debug
+cmake-build-release
+cmake-nvim-debug
+cmake-nvim-release
+pkg/build
+common_desktop/res/natives
