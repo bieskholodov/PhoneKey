@@ -29,7 +29,7 @@ This is an end-to-end cryptographic test in an already-running desktop session. 
 
 1. Android-to-persistent-service network transport. The per-user `phonekeyd` systemd unit now exists and provides same-UID Unix-socket IPC with `SO_PEERCRED`; it supports listing/revoking devices and issuing/verifying short-lived challenges.
 2. End-to-end device testing of the Android Keystore AES-GCM vault and the phone-authorized GNOME Keyring unlock action on a real Debian 13 GNOME session.
-3. Automatic QR handoff / discovery after login. Current keyring unlock is initiated explicitly from the desktop app and requires the phone to scan the QR.
+3. Automatic phone discovery/approval after login. The GNOME autostart entry now opens PhoneKey and creates a 30-second QR automatically; the user still scans it and confirms on the phone.
 4. PAM/GDM login authentication, production release signing, recovery-tested installer and security review.
 
 A phone signature proves possession of the enrolled phone key after the phone's authentication gate; it does not itself decrypt GNOME Keyring. **Do not modify PAM or install the current PAM stub.** Preserve password login and test any future PAM integration in a VM with recovery access first.
