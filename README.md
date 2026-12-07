@@ -1,18 +1,21 @@
 # PhoneKey
 
-Development project for phone-assisted authentication on Debian GNOME.
+Development project for phone-assisted authentication on Debian GNOME and Android.
 
-## Current status: development prototype
+## Current status: pairing prototype
 
-The Android app creates a non-exportable ECDSA P-256 key in Android Keystore. Signing requires system owner authentication for each operation (strong biometric or device credential). The app currently contains a local-only signing test; it does not connect to Debian and does not unlock GNOME Keyring.
+- Debian GTK4 application builds as an installable `.deb` and displays a temporary QR for pairing.
+- Android app builds as a debug APK, scans the Debian QR, verifies the pinned temporary TLS certificate, asks for explicit user confirmation, and sends the phone's public key to Debian over HTTPS.
+- The Android app creates a non-exportable ECDSA P-256 key in Android Keystore. Signing operations require system owner authentication (strong biometric or device credential).
+- The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
 
-The Python daemon core verifies short-lived, single-use signatures and isolates device registrations by Linux username. A GitHub Actions workflow builds a debug APK for testing; a debug APK is not a release build and is not suitable for distribution.
+The current prototype pairs devices but **does not authenticate the GNOME login session or unlock GNOME Keyring**. The signing test is local-only; the challenge verifier is not yet connected to a network service or PAM.
 
 ## Build / test
 
-- Python core: see daemon/README.md.
-- Android debug APK is built by the Android debug build GitHub Actions workflow and uploaded as a short-lived workflow artifact.
-- Read docs/PROTOCOL.md for protocol limitations.
+- Python core: see `daemon/README.md`.
+- Debian package and Android debug APK are built by GitHub Actions and uploaded as short-lived workflow artifacts.
+- See `docs/PROTOCOL.md` for pairing details and protocol limitations.
 
 ## Security boundary
 
