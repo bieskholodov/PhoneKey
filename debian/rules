@@ -1,3 +1,10 @@
 #!/usr/bin/make -f
 %:
-	dh $@ --with python3 --buildsystem=pybuild
+	dh $@ --buildsystem=none
+
+override_dh_auto_install:
+	install -D -m 0755 desktop/phonekey debian/phonekey/usr/bin/phonekey
+	install -D -m 0644 desktop/phonekey_desktop/__init__.py debian/phonekey/usr/lib/python3/dist-packages/phonekey_desktop/__init__.py
+	install -D -m 0644 desktop/phonekey_desktop/app.py debian/phonekey/usr/lib/python3/dist-packages/phonekey_desktop/app.py
+	install -D -m 0644 desktop/phonekey.desktop debian/phonekey/usr/share/applications/phonekey.desktop
+	install -D -m 0644 desktop/phonekey.svg debian/phonekey/usr/share/icons/hicolor/scalable/apps/phonekey.svg
