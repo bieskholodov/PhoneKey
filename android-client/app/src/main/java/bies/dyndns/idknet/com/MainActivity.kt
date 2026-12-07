@@ -205,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                     val key = response.optString("passwordKey")
                     if (key.isNotBlank()) {
                         unlockServer?.stop()
-                        unlockServer = PhoneUnlockServer(39771, key) { _, answer ->
+                        unlockServer = PhoneUnlockServer(39771, key, response.optString("deviceId")) { _, answer ->
                             runOnUiThread {
                                 val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
                                 if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
