@@ -61,6 +61,7 @@ class PairingSession:
         self.cert_b64 = base64.b64encode(cert_der).decode()
         self.cert_fingerprint = hashlib.sha256(cert_der).hexdigest().upper()
         self.used = False
+        self.expires_at = int(time.time()) + 300
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -71,7 +72,7 @@ class PairingSession:
                 if self.path != "/v1/enroll":
                     self.send_error(404)
                     return
-                if outer.used or self.headers.get("X-PhoneKey-Token", "") != outer.token:
+                if int(time.time()) > outer.expires_at or outer.used or self.headers.get("X-PhoneKey-Token", "") != outer.token:
                     self.send_error(403)
                     return
                 try:
@@ -119,7 +120,7 @@ class PairingSession:
             "server_certificate_der_base64": self.cert_b64,
             "server_certificate_sha256": self.cert_fingerprint,
             "linux_user": getpass.getuser(),
-            "expires_at": int(time.time()) + 300,
+            "expires_at": self.expires_at,
         }, separators=(",", ":"))
 
     def close(self):
