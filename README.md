@@ -10,7 +10,7 @@ Development project for phone-assisted authentication on Debian GNOME and Androi
 - The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
 - The Debian desktop app can now issue a 30-second one-use HTTPS challenge for the single enabled enrolled phone. Android validates the pinned TLS certificate, asks for explicit confirmation, requires system owner authentication, signs the challenge with its Android Keystore key, and submits the signature for verification.
 
-The current prototype pairs devices but **does not authenticate the GNOME login session or unlock GNOME Keyring**. The signing test is local-only; the challenge verifier is not yet connected to a network service or PAM.
+The current prototype pairs devices and can perform an end-to-end signature test while the desktop user session is already running. It **does not authenticate the GNOME login session or unlock GNOME Keyring**. The signature-test HTTPS listener is temporary and exists only while the test QR is active; it is not a persistent login service or PAM integration.
 
 ## Build / test
 
