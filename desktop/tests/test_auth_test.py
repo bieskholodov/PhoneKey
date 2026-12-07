@@ -79,5 +79,30 @@ class AuthTestSessionTests(unittest.TestCase):
                 AuthTestSession(path, "rena", lambda _device: None)
 
 
+    def test_selects_one_phone_when_multiple_are_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "devices.json"
+            devices = {}
+            for device_id in ("huawei", "backup-phone"):
+                private_key = ec.generate_private_key(ec.SECP256R1())
+                public_der = private_key.public_key().public_bytes(
+                    serialization.Encoding.DER,
+                    serialization.PublicFormat.SubjectPublicKeyInfo,
+                )
+                devices[device_id] = {
+                    "public_key": base64.b64encode(public_der).decode("ascii"),
+                    "enabled": True,
+                }
+            path.write_text(json.dumps({"schema": 1, "users": {"rena": devices}}),
+                            encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                AuthTestSession(path, "rena", lambda _device: None)
+            session = AuthTestSession(path, "rena", lambda _device: None, "backup-phone")
+            try:
+                self.assertEqual(json.loads(session.payload())["device_id"], "backup-phone")
+            finally:
+                session.close()
+
+
 if __name__ == "__main__":
     unittest.main()
