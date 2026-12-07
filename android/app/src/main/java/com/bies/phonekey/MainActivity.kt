@@ -5,6 +5,13 @@ import android.content.Intent
 import com.google.zxing.integration.android.IntentIntegrator
 import com.google.zxing.integration.android.IntentResult
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.view.View
+import android.widget.ImageView
+import java.util.UUID
+import org.json.JSONObject
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -16,6 +23,7 @@ import java.security.Signature
 
 class MainActivity : FragmentActivity() {
     private lateinit var details: TextView
+    private lateinit var pairingQr: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +37,17 @@ class MainActivity : FragmentActivity() {
             textSize = 16f
             setPadding(0, 16, 0, 20)
         })
+        root.addView(Button(this).apply {
+            text = "Показать QR для привязки к Debian"
+            setOnClickListener { showPairingQr() }
+        })
+        pairingQr = ImageView(this).apply {
+            contentDescription = "QR-код открытого ключа PhoneKey"
+            adjustViewBounds = true
+            visibility = View.GONE
+            setPadding(8, 8, 8, 8)
+        }
+        root.addView(pairingQr, LinearLayout.LayoutParams(-1, 420))
         root.addView(Button(this).apply {
             text = "Сканировать QR-код"
             setOnClickListener { startQrScan() }
@@ -50,6 +69,36 @@ class MainActivity : FragmentActivity() {
             LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         showIdentity()
+    }
+
+    private fun showPairingQr() {
+        try {
+            val prefs = getSharedPreferences("phonekey", MODE_PRIVATE)
+            val deviceId = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
+                prefs.edit().putString("device_id", it).apply()
+            }
+            val payload = JSONObject().apply {
+                put("type", "phonekey-enroll-v1")
+                put("device_id", deviceId)
+                put("algorithm", "ECDSA-P256-SHA256")
+                put("public_key_der_base64", PhoneKeyIdentity.publicKeyBase64())
+                put("fingerprint_sha256", PhoneKeyIdentity.fingerprint())
+            }.toString()
+            val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 720, 720)
+            val bitmap = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+            for (y in 0 until 720) for (x in 0 until 720) {
+                bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+            }
+            pairingQr.setImageBitmap(bitmap)
+            pairingQr.visibility = View.VISIBLE
+            details.text = "QR-код для регистрации устройства на Debian.\n" +
+                "ID устройства: " + deviceId + "\n" +
+                "Отпечаток ключа: " + PhoneKeyIdentity.fingerprint() + "\n\n" +
+                "Покажите QR локальной команде PhoneKey на Debian и проверьте отпечаток. " +
+                "Сам по себе QR не выполняет вход и не раскрывает закрытый ключ."
+        } catch (e: Exception) {
+            details.text = "Не удалось создать QR: " + e.javaClass.simpleName + ": " + e.message
+        }
     }
 
     private fun startQrScan() {
