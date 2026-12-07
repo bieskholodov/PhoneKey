@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-private object Crypto {
+internal object Crypto {
     private const val IV_SIZE = 16
     private const val SALT_SIZE = 16
     private const val TAG_SIZE = 16
