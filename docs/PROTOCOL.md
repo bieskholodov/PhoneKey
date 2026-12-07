@@ -27,10 +27,10 @@ This is an end-to-end cryptographic test in an already-running desktop session. 
 
 ## Not implemented — do not enable login
 
-1. Persistent challenge/signature service with systemd lifecycle and login-time IPC. The temporary desktop-session signature test is implemented, including explicit device selection, but it cannot be used during login.
-2. systemd service with OS-level peer authorization and robust service lifecycle.
-3. PAM integration and a separately reviewed GNOME Keyring secret-release/unlock mechanism.
-4. Production release signing, recovery-tested installer and security review.
+1. Android-to-persistent-service network transport. The per-user `phonekeyd` systemd unit now exists and provides same-UID Unix-socket IPC with `SO_PEERCRED`; it supports listing/revoking devices and issuing/verifying short-lived challenges.
+2. GNOME Keyring secret storage on Android, protected by Android Keystore user authentication, and a pinned-TLS secret-release protocol.
+3. GNOME Keyring unlock integration and end-to-end tests.
+4. PAM integration for login authentication, production release signing, recovery-tested installer and security review.
 
 A phone signature proves possession of the enrolled phone key after the phone's authentication gate; it does not itself decrypt GNOME Keyring. **Do not modify PAM or install the current PAM stub.** Preserve password login and test any future PAM integration in a VM with recovery access first.
 
