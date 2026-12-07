@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -30,7 +31,10 @@ def _lan_ip() -> str:
 
 class AuthTestSession:
     """Serve one short-lived challenge to one already-enrolled P-256 device."""
-    def __init__(self, registry_path: Path, username: str, on_success, device_id: str | None = None):
+    def __init__(self, registry_path: Path, username: str, on_success, device_id: str | None = None, purpose: str = "signature-test"):
+        if purpose not in ("signature-test", "keyring-unlock"):
+            raise ValueError("unsupported PhoneKey purpose")
+        self.purpose = purpose
         self.username = username
         self.on_success = on_success
         self.token = secrets.token_urlsafe(32)
@@ -105,7 +109,21 @@ class AuthTestSession:
                             raise ValueError("identity mismatch")
                         signature = base64.b64decode(payload.get("signature_base64", ""), validate=True)
                         outer.public_key.verify(signature, outer.signed_message(), ec.ECDSA(hashes.SHA256()))
+                        secret = None
+                        if outer.purpose == "keyring-unlock":
+                            secret = base64.b64decode(payload.get("keyring_secret_base64", ""), validate=True)
+                            if not secret or len(secret) > 4096 or b"\\x00" in secret:
+                                raise ValueError("invalid keyring secret")
                         outer.used = True
+                    if outer.purpose == "keyring-unlock":
+                        # Secret is passed only over certificate-pinned TLS and never written to disk/logs.
+                        completed = subprocess.run(
+                            ["/usr/bin/gnome-keyring-daemon", "--unlock"],
+                            input=secret + b"\\n", stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=8, check=False,
+                        )
+                        if completed.returncode != 0:
+                            raise RuntimeError("GNOME Keyring refused the unlock request")
                     body = b'{"ok":true}'
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -145,7 +163,7 @@ class AuthTestSession:
 
     def payload(self) -> str:
         return json.dumps({
-            "type": "phonekey-auth-v1", "host": _lan_ip(), "port": self.port,
+            "type": "phonekey-auth-v1", "purpose": self.purpose, "host": _lan_ip(), "port": self.port,
             "token": self.token,
             "server_certificate_der_base64": base64.b64encode(self.cert_der).decode(),
             "server_certificate_sha256": self.cert_fingerprint,
