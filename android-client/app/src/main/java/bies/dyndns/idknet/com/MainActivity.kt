@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -46,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var codeInput: EditText
     private lateinit var pairButton: Button
     private var payload: PairingPayload? = null
+    private var unlockServer: PhoneUnlockServer? = null
     private var scanning = true
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
@@ -199,7 +202,35 @@ class MainActivity : AppCompatActivity() {
                     put("pairedAt", System.currentTimeMillis())
                 }.toString())
                 runOnUiThread {
-                    status.text = "Сопряжение завершено с ${response.optString("deviceName")}. Данные сохранены в Android Keystore."
+                    val key = response.optString("passwordKey")
+                    if (key.isNotBlank()) {
+                        unlockServer?.stop()
+                        unlockServer = PhoneUnlockServer(39771, key) { _, answer ->
+                            runOnUiThread {
+                                val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+                                    answer(false)
+                                } else {
+                                    val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+                                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { answer(true) }
+                                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { answer(false) }
+                                    })
+                                    prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+                                        .setTitle("Разблокировка PhoneKey")
+                                        .setSubtitle("Подтверди запрос от " + response.optString("deviceName"))
+                                        .setAllowedAuthenticators(authenticators).build())
+                                }
+                            }
+                        }
+                        try {
+                            unlockServer?.start()
+                            status.text = "Сопряжение завершено. TCP-сервер 39771 запущен. Держи приложение открытым для подтверждения запросов."
+                        } catch (e: Exception) {
+                            status.text = "Сопряжение выполнено, запуск сервера не удался: " + e.message
+                        }
+                    } else {
+                        status.text = "Сопряжение выполнено, но ключ разблокировки отсутствует."
+                    }
                     pairButton.isEnabled = true
                 }
             } catch (e: Exception) {
@@ -247,9 +278,9 @@ class MainActivity : AppCompatActivity() {
                 put("deviceUUID", UUID.randomUUID().toString())
                 put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
                 put("ipAddress", localIp)
-                put("tcpPort", 0)
-                put("udpPort", 0)
-                put("udpManualPort", 0)
+                put("tcpPort", 39771)
+                put("udpPort", 39772)
+                put("udpManualPort", 39773)
                 put("cloudToken", "")
             }.toString().toByteArray(Charsets.UTF_8)
             val encrypted = Crypto.encryptPacket(init, p.encKey)
@@ -281,6 +312,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        unlockServer?.stop()
         cameraExecutor.shutdown()
         worker.shutdown()
         scanner.close()
