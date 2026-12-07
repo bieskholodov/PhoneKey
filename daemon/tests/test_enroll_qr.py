@@ -40,7 +40,7 @@ class EnrollQrTests(unittest.TestCase):
             self.registry.get("another-user", "test-phone")
 
     def test_reject_fingerprint_mismatch(self):
-        self.payload["fingerprint_sha256"] = "00" * 47 + "00"
+        self.payload["fingerprint_sha256"] = ":".join(["00"] * 32)
         with self.assertRaises(PhoneKeyError):
             enroll_payload(json.dumps(self.payload), "rena", self.registry)
 
