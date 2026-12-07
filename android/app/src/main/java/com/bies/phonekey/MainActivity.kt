@@ -1,6 +1,9 @@
 package com.bies.phonekey
 
 import androidx.fragment.app.FragmentActivity
+import android.content.Intent
+import com.google.zxing.integration.android.IntentIntegrator
+import com.google.zxing.integration.android.IntentResult
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -27,6 +30,10 @@ class MainActivity : FragmentActivity() {
             setPadding(0, 16, 0, 20)
         })
         root.addView(Button(this).apply {
+            text = "Сканировать QR-код"
+            setOnClickListener { startQrScan() }
+        })
+        root.addView(Button(this).apply {
             text = "Проверить ключ"
             setOnClickListener { showIdentity() }
         })
@@ -43,6 +50,29 @@ class MainActivity : FragmentActivity() {
             LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         showIdentity()
+    }
+
+    private fun startQrScan() {
+        IntentIntegrator(this)
+            .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            .setPrompt("Наведите камеру на QR-код PhoneKey")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+            .initiateScan()
+    }
+
+    @Deprecated("Deprecated by Android; retained for ZXing IntentIntegrator compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val result: IntentResult? = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (result != null) {
+            if (result.contents == null) {
+                details.text = "Сканирование QR-кода отменено."
+            } else {
+                details.text = "QR-код прочитан. Содержимое:\n\n" + result.contents +
+                    "\n\nПока это только чтение QR: сопряжение с Debian ещё не реализовано."
+            }
+        }
     }
 
     private fun showIdentity() {
