@@ -359,7 +359,7 @@ private class SecureStore(private val activity: AppCompatActivity) {
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val packed = cipher.iv + encrypted
-        activity.getSharedPreferences("phonekey-secure", MODE_PRIVATE).edit()
+        activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE).edit()
             .putString("paired_device", Base64.encodeToString(packed, Base64.NO_WRAP))
             .apply()
     }
