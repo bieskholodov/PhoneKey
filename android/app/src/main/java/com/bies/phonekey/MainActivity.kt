@@ -39,6 +39,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var details: TextView
     private lateinit var pairingQr: ImageView
     private lateinit var keyringPasswordInput: EditText
+    private lateinit var vaultStatus: TextView
     private val networkExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,10 +83,11 @@ class MainActivity : FragmentActivity() {
             text = "Сохранить пароль Login Keyring защищённо"
             setOnClickListener { saveKeyringPassword() }
         })
-        root.addView(TextView(this).apply {
+        vaultStatus = TextView(this).apply {
             text = if (KeyringVault.hasSecret(this@MainActivity)) "Пароль keyring сохранён в Android Keystore" else "Пароль keyring ещё не сохранён"
             textSize = 13f
-        })
+        }
+        root.addView(vaultStatus)
         root.addView(Button(this).apply {
             text = "Проверить защиту подписи"
             setOnClickListener { authenticateAndSignLocalTest() }
@@ -346,6 +348,7 @@ class MainActivity : FragmentActivity() {
                             bytes = raw.toByteArray(Charsets.UTF_8)
                             KeyringVault.saveEncrypted(this@MainActivity, authenticatedCipher, bytes)
                             keyringPasswordInput.setText("")
+                            vaultStatus.text = "Пароль keyring сохранён в Android Keystore"
                             details.text = "Пароль Login Keyring сохранён только в зашифрованном виде. Ключ AES остаётся в Android Keystore и требует подтверждения владельца."
                         } catch (e: Exception) {
                             details.text = "Не удалось сохранить пароль: " + e.javaClass.simpleName
