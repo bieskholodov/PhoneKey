@@ -1,0 +1,5 @@
+phonekey (0.1.0-1) unstable; urgency=medium
+
+  * Initial Debian package for the PhoneKey desktop pairing application.
+
+ -- PhoneKey Project <maintainers@phonekey.invalid>  Mon, 07 Dec 2026 14:00:00 +0200
