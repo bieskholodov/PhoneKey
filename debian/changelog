@@ -1,5 +1,9 @@
-phonekey (0.1.0-1) unstable; urgency=medium
+phonekey (0.2.0-1) unstable; urgency=medium
 
-  * Initial Debian package for the PhoneKey desktop pairing application.
+  * Add per-user systemd service with same-UID Unix-socket IPC.
+  * Add Android Keystore encrypted Login Keyring secret vault.
+  * Add phone-authorized GNOME Keyring unlock over certificate-pinned TLS.
+  * Display a short-lived unlock QR automatically after GNOME login.
+  * Preserve password login and leave PAM configuration unchanged.
 
- -- PhoneKey Project <maintainers@phonekey.invalid>  Mon, 07 Dec 2026 14:00:00 +0200
+ -- PhoneKey Project <maintainers@phonekey.invalid>  Mon, 07 Dec 2026 23:00:00 +0200
