@@ -19,6 +19,12 @@
 
 Both devices should be on the same trusted local network. Pairing QR contents are time-limited but can still be observed by anyone who can view the screen; do not share screenshots. Cancel the pairing session when finished.
 
+## Interactive signature test
+
+The desktop app can create a one-use HTTPS challenge for the one enabled enrolled P-256 device. The challenge QR includes the username, device ID, nonce, timestamps, temporary TLS certificate and its SHA-256 fingerprint. Android checks the certificate fingerprint, checks that the device ID matches its local identity, asks for explicit user confirmation, signs the exact newline-separated challenge message using the Android Keystore key after system owner authentication, and posts the signature over certificate-pinned HTTPS. Debian verifies the signature against the enrolled public key, rejects a replay, and accepts only within the 30-second window.
+
+This is an end-to-end cryptographic test in an already-running desktop session. It is **not** a login authenticator: the listener is temporary, depends on the user's graphical session, and does not provide systemd lifecycle management or login-time IPC.
+
 ## Not implemented — do not enable login
 
 1. Phone-driven challenge/signature authentication over a persistent desktop service or login-time IPC.
