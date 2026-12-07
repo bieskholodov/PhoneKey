@@ -20,6 +20,19 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 
+def _unlock_gnome_keyring(secret: bytes) -> None:
+    """Pass a validated secret to the current user's keyring daemon without persisting it."""
+    if not isinstance(secret, bytes) or not secret or len(secret) > 4096 or b"\x00" in secret:
+        raise ValueError("invalid keyring secret")
+    completed = subprocess.run(
+        ["/usr/bin/gnome-keyring-daemon", "--unlock"],
+        input=secret + b"\n", stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=8, check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError("GNOME Keyring refused the unlock request")
+
+
 def _lan_ip() -> str:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -117,13 +130,7 @@ class AuthTestSession:
                         outer.used = True
                     if outer.purpose == "keyring-unlock":
                         # Secret is passed only over certificate-pinned TLS and never written to disk/logs.
-                        completed = subprocess.run(
-                            ["/usr/bin/gnome-keyring-daemon", "--unlock"],
-                            input=secret + b"\\n", stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, timeout=8, check=False,
-                        )
-                        if completed.returncode != 0:
-                            raise RuntimeError("GNOME Keyring refused the unlock request")
+                        _unlock_gnome_keyring(secret)
                     body = b'{"ok":true}'
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
