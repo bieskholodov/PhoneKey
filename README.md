@@ -2,7 +2,7 @@
 
 Development project for phone-assisted authentication on Debian GNOME and Android.
 
-## Current status: pairing and signature-test prototype
+## Current status: pairing, signature test, and manual keyring-unlock prototype
 
 - Debian GTK4 application builds as an installable `.deb` and displays a temporary QR for pairing.
 - Android app builds as a debug APK, scans the Debian QR, verifies the pinned temporary TLS certificate, asks for explicit user confirmation, and sends the phone's public key to Debian over HTTPS.
@@ -10,7 +10,7 @@ Development project for phone-assisted authentication on Debian GNOME and Androi
 - The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
 - The Debian desktop app can now issue a 30-second one-use HTTPS challenge for the single enabled enrolled phone. Android validates the pinned TLS certificate, asks for explicit confirmation, requires system owner authentication, signs the challenge with its Android Keystore key, and submits the signature for verification.
 
-The desktop app pairs devices and can perform an end-to-end signature test in an active session. A persistent per-user `phonekeyd` service is now packaged; it uses a same-UID Unix socket and supports listing/revoking enrolled devices plus one-use signature challenges. This is a service foundation, not yet the Android-to-service network bridge.
+The desktop app pairs devices and supports an explicit phone-authorized GNOME Keyring unlock in an already logged-in session. The Android app can encrypt the Login Keyring password with AES-GCM under an authentication-gated Android Keystore key. During unlock, it sends the secret only through certificate-pinned TLS; PhoneKey does not write it to disk. The persistent per-user `phonekeyd` service is also packaged, but its IPC API is not yet connected to the Android network flow.
 
 ## Build / test
 
@@ -20,4 +20,4 @@ The desktop app pairs devices and can perform an end-to-end signature test in an
 
 ## Security boundary
 
-Do not install the PAM stub or modify PAM configuration with this prototype. Password login must remain available. A phone signature does not decrypt GNOME Keyring; any future keyring integration needs a separately designed and reviewed secret-release mechanism, a recovery-tested installer, and tests on a separate account or VM.
+Do not install a PAM module or modify PAM configuration with this prototype. The current keyring action is initiated manually from the PhoneKey desktop app after login and is not GDM/PAM login authentication. Keep password login available. The encrypted phone vault requires a one-time entry of the existing Login Keyring password on the phone; test this on a non-critical account first. Automatic post-login QR handoff, end-to-end testing on the user's Debian session, production release signing, recovery testing, and a security review remain outstanding.
