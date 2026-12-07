@@ -8,6 +8,7 @@ Development project for phone-assisted authentication on Debian GNOME and Androi
 - Android app builds as a debug APK, scans the Debian QR, verifies the pinned temporary TLS certificate, asks for explicit user confirmation, and sends the phone's public key to Debian over HTTPS.
 - The Android app creates a non-exportable ECDSA P-256 key in Android Keystore. Signing operations require system owner authentication (strong biometric or device credential).
 - The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
+- The Debian desktop app can now issue a 30-second one-use HTTPS challenge for the single enabled enrolled phone. Android validates the pinned TLS certificate, asks for explicit confirmation, requires system owner authentication, signs the challenge with its Android Keystore key, and submits the signature for verification.
 
 The current prototype pairs devices but **does not authenticate the GNOME login session or unlock GNOME Keyring**. The signing test is local-only; the challenge verifier is not yet connected to a network service or PAM.
 
