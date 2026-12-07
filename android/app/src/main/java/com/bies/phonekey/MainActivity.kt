@@ -248,7 +248,7 @@ class MainActivity : FragmentActivity() {
                 return
             }
             AlertDialog.Builder(this)
-                .setTitle("Подтвердить PhoneKey?")
+                .setTitle(if (purpose == "keyring-unlock") "Разблокировать GNOME Keyring?" else "Подтвердить PhoneKey?")
                 .setMessage("Компьютер: " + linuxUser + "\nУстройство: " + deviceId + "\nЗапрос действует до " + expiresAt + ".\nSHA-256 TLS:\n" +
                     fingerprintBytes.joinToString(":") { "%02X".format(it) } +
                     "\n\nПодтверждайте только если запрос создан вами в PhoneKey на Debian.")
@@ -304,8 +304,8 @@ class MainActivity : FragmentActivity() {
                             })
                         prompt.authenticate(
                             BiometricPrompt.PromptInfo.Builder()
-                                .setTitle("Подтвердите PhoneKey")
-                                .setSubtitle("Разрешить одноразовую подпись для " + linuxUser)
+                                .setTitle(if (purpose == "keyring-unlock") "Разблокировать GNOME Keyring" else "Подтвердите PhoneKey")
+                                .setSubtitle(if (purpose == "keyring-unlock") "Разрешить передачу пароля этому компьютеру" else "Разрешить одноразовую подпись для " + linuxUser)
                                 .setAllowedAuthenticators(allowed)
                                 .build(),
                             BiometricPrompt.CryptoObject(signer)
