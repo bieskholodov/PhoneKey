@@ -9,3 +9,9 @@ override_dh_auto_install:
 	install -D -m 0644 desktop/phonekey_desktop/auth_test.py debian/phonekey/usr/lib/python3/dist-packages/phonekey_desktop/auth_test.py
 	install -D -m 0644 desktop/phonekey.desktop debian/phonekey/usr/share/applications/phonekey.desktop
 	install -D -m 0644 desktop/phonekey.svg debian/phonekey/usr/share/icons/hicolor/scalable/apps/phonekey.svg
+\tinstall -D -m 0644 daemon/phonekeyd/__init__.py debian/phonekey/usr/lib/python3/dist-packages/phonekeyd/__init__.py
+\tinstall -D -m 0644 daemon/phonekeyd/multitenant.py debian/phonekey/usr/lib/python3/dist-packages/phonekeyd/multitenant.py
+\tinstall -D -m 0644 daemon/phonekeyd/server.py debian/phonekey/usr/lib/python3/dist-packages/phonekeyd/server.py
+\tinstall -D -m 0644 daemon/phonekeyd/client.py debian/phonekey/usr/lib/python3/dist-packages/phonekeyd/client.py
+\tinstall -D -m 0755 debian/phonekeyctl debian/phonekey/usr/bin/phonekeyctl
+\tinstall -D -m 0644 debian/phonekeyd.service debian/phonekey/usr/lib/systemd/user/phonekeyd.service
