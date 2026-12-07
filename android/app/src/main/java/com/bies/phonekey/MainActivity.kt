@@ -6,34 +6,106 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import java.security.Signature
 
 class MainActivity : Activity() {
     private lateinit var details: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 36, 28, 28) }
-        val title = TextView(this).apply { text = "PhoneKey"; textSize = 28f }
-        val description = TextView(this).apply {
-            text = "Ключ устройства хранится в Android Keystore. Закрытый ключ не экспортируется."
-            textSize = 16f; setPadding(0, 16, 0, 20)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 36, 28, 28)
         }
-        val generate = Button(this).apply { text = "Создать / проверить ключ"; setOnClickListener { refreshIdentity() } }
-        details = TextView(this).apply { textSize = 13f; setTextIsSelectable(true); setPadding(0, 18, 0, 18) }
-        root.addView(title); root.addView(description); root.addView(generate)
-        root.addView(ScrollView(this).apply { addView(details) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(TextView(this).apply { text = "PhoneKey"; textSize = 28f })
+        root.addView(TextView(this).apply {
+            text = "Закрытый ключ хранится в Android Keystore и требует подтверждения владельца при каждой подписи."
+            textSize = 16f
+            setPadding(0, 16, 0, 20)
+        })
+        root.addView(Button(this).apply {
+            text = "Проверить ключ"
+            setOnClickListener { showIdentity() }
+        })
+        root.addView(Button(this).apply {
+            text = "Проверить защиту подписи"
+            setOnClickListener { authenticateAndSignLocalTest() }
+        })
+        details = TextView(this).apply {
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(0, 18, 0, 18)
+        }
+        root.addView(ScrollView(this).apply { addView(details) },
+            LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        refreshIdentity()
+        showIdentity()
     }
-    private fun refreshIdentity() {
+
+    private fun showIdentity() {
         try {
-            val publicKey = PhoneKeyIdentity.publicKeyBase64()
-            details.text = "Статус: локальный ключ готов\n\n" +
-                "Алгоритм: ECDSA P-256 / SHA-256\nОтпечаток SHA-256:\n" +
-                PhoneKeyIdentity.fingerprint() + "\n\nОткрытый ключ (Base64, DER):\n" + publicKey +
-                "\n\nСопряжение с Debian и вход ещё не включены. Не вставляйте этот ключ " +
-                "в систему, пока не будет проверена личность компьютера и защищённый канал."
+            details.text = "Статус: ключ в Android Keystore готов\n" +
+                "Алгоритм: ECDSA P-256 / SHA-256\n" +
+                "Отпечаток SHA-256:\n" + PhoneKeyIdentity.fingerprint() + "\n\n" +
+                "Открытый ключ (Base64, DER):\n" + PhoneKeyIdentity.publicKeyBase64() +
+                "\n\nВход в Debian ещё не включён."
         } catch (e: Exception) {
-            details.text = "Не удалось создать ключ: " + e.javaClass.simpleName + ": " + e.message
+            details.text = "Ошибка ключа: " + e.javaClass.simpleName + ": " + e.message
+        }
+    }
+
+    private fun authenticateAndSignLocalTest() {
+        val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val availability = BiometricManager.from(this).canAuthenticate(allowed)
+        if (availability != BiometricManager.BIOMETRIC_SUCCESS) {
+            details.text = "Подтверждение владельца недоступно. Настройте отпечаток/системный PIN в Android. Код: " + availability
+            return
+        }
+        try {
+            val testMessage = "PhoneKey local key-protection test v1".toByteArray(Charsets.UTF_8)
+            val signer = PhoneKeyIdentity.prepareSignature(testMessage)
+            val executor = ContextCompat.getMainExecutor(this)
+            val prompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    try {
+                        val authenticatedSigner: Signature? = result.cryptoObject?.signature
+                        if (authenticatedSigner == null) {
+                            details.text = "Ошибка: Android не вернул подтверждённый объект подписи."
+                            return
+                        }
+                        val signature = PhoneKeyIdentity.finishSignature(authenticatedSigner)
+                        details.text = "Успех: Android подтвердил владельца, подпись создана.\n" +
+                            "Локальная проверка завершена; это не вход в Debian.\n\nПодпись (Base64):\n" + signature
+                    } catch (e: Exception) {
+                        details.text = "Подпись не создана: " + e.javaClass.simpleName + ": " + e.message
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    details.text = "Подтверждение отменено/не удалось: " + errString
+                }
+
+                override fun onAuthenticationFailed() {
+                    super.onAuthenticationFailed()
+                    details.text = "Владелец не подтверждён. Повторите попытку."
+                }
+            })
+            prompt.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Подтвердите действие PhoneKey")
+                    .setSubtitle("Разрешить подпись тестового сообщения")
+                    .setAllowedAuthenticators(allowed)
+                    .build(),
+                BiometricPrompt.CryptoObject(signer)
+            )
+        } catch (e: Exception) {
+            details.text = "Не удалось подготовить подпись: " + e.javaClass.simpleName + ": " + e.message
         }
     }
 }
