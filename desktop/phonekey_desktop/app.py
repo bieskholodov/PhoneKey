@@ -8,6 +8,7 @@ import io
 import json
 import os
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -302,14 +303,18 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
 
 
 class PhoneKeyApplication(Gtk.Application):
-    def __init__(self):
+    def __init__(self, auto_unlock_on_start=False):
         super().__init__(application_id="com.bies.phonekey", flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        self.auto_unlock_on_start = auto_unlock_on_start
 
     def do_activate(self):
         window = PhoneKeyWindow(self)
         window.present()
+        if self.auto_unlock_on_start:
+            GLib.idle_add(window.start_keyring_unlock)
 
 
 def main():
-    app = PhoneKeyApplication()
-    return app.run(None)
+    auto_unlock_on_start = "--keyring-unlock-on-start" in sys.argv[1:]
+    app = PhoneKeyApplication(auto_unlock_on_start=auto_unlock_on_start)
+    return app.run([sys.argv[0]])
