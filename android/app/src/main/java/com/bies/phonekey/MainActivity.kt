@@ -117,8 +117,9 @@ class MainActivity : FragmentActivity() {
     private fun startQrScan() {
         IntentIntegrator(this)
             .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-            .setPrompt("Наведите камеру на QR-код PhoneKey")
+            .setPrompt("Наведите камеру на QR-код PhoneKey. Автоповорот включён.")
             .setBeepEnabled(false)
+            // Let the scanner follow the device's sensor orientation instead of locking portrait.
             .setOrientationLocked(false)
             .initiateScan()
     }
