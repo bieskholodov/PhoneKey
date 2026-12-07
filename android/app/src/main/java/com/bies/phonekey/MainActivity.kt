@@ -150,9 +150,12 @@ class MainActivity : FragmentActivity() {
             val certBytes = Base64.decode(qr.getString("server_certificate_der_base64"), Base64.DEFAULT)
             val certificate = CertificateFactory.getInstance("X.509")
                 .generateCertificate(certBytes.inputStream()) as X509Certificate
-            val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-                .joinToString(":") { "%02X".format(it) }
-            if (digest != qr.getString("server_certificate_sha256")) {
+            val fingerprintBytes = MessageDigest.getInstance("SHA-256").digest(certBytes)
+            val fingerprintHex = fingerprintBytes.joinToString("") { "%02X".format(it) }
+            val digest = fingerprintBytes.joinToString(":") { "%02X".format(it) }
+            val expectedFingerprint = qr.getString("server_certificate_sha256")
+                .replace(":", "").replace(" ", "").uppercase()
+            if (fingerprintHex != expectedFingerprint) {
                 details.text = "Отклонено: отпечаток TLS-сертификата не совпадает."
                 return
             }
