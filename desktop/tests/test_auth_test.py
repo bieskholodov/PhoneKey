@@ -1,0 +1,83 @@
+import base64
+import http.client
+import json
+import ssl
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from phonekey_desktop.auth_test import AuthTestSession
+
+
+class AuthTestSessionTests(unittest.TestCase):
+    def test_one_use_signature_round_trip_and_replay_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "devices.json"
+            private_key = ec.generate_private_key(ec.SECP256R1())
+            public_der = private_key.public_key().public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            path.write_text(json.dumps({
+                "schema": 1,
+                "users": {"rena": {"huawei-test": {
+                    "public_key": base64.b64encode(public_der).decode("ascii"),
+                    "enabled": True,
+                }}},
+            }), encoding="utf-8")
+            successes = []
+            session = AuthTestSession(path, "rena", successes.append)
+            try:
+                payload = json.loads(session.payload())
+                message = session.signed_message()
+                signature = private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+                body = json.dumps({
+                    "type": "phonekey-auth-response-v1",
+                    "challenge_id": payload["challenge_id"],
+                    "username": "rena",
+                    "device_id": "huawei-test",
+                    "signature_base64": base64.b64encode(signature).decode("ascii"),
+                }).encode("utf-8")
+                context = ssl._create_unverified_context()
+                connection = http.client.HTTPSConnection(
+                    payload["host"], payload["port"], context=context, timeout=3
+                )
+                connection.connect()
+                self.assertEqual(connection.sock.getpeercert(binary_form=True), session.cert_der)
+                connection.request("POST", "/v1/verify", body=body, headers={
+                    "Content-Type": "application/json",
+                    "X-PhoneKey-Token": payload["token"],
+                })
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                response.read()
+                connection.close()
+                self.assertEqual(successes, ["huawei-test"])
+
+                replay = http.client.HTTPSConnection(
+                    payload["host"], payload["port"], context=context, timeout=3
+                )
+                replay.request("POST", "/v1/verify", body=body, headers={
+                    "Content-Type": "application/json",
+                    "X-PhoneKey-Token": payload["token"],
+                })
+                replay_response = replay.getresponse()
+                self.assertEqual(replay_response.status, 403)
+                replay_response.read()
+                replay.close()
+            finally:
+                session.close()
+
+    def test_requires_exactly_one_enabled_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "devices.json"
+            path.write_text(json.dumps({"schema": 1, "users": {"rena": {}}}), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                AuthTestSession(path, "rena", lambda _device: None)
+
+
+if __name__ == "__main__":
+    unittest.main()
