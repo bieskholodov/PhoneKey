@@ -19,7 +19,7 @@ The CI workflow builds a debug APK. A release APK requires a signing key configu
 - Local UDP beacon discovery and the TCP pairing handshake use the desktop protocol constants and AES packet format.
 - The pairing response is stored encrypted with an Android Keystore AES key.
 
-**This is not yet a complete unlock client.** Pairing is only the first protocol phase. The phone-side unlock listener, device discovery/notifications, biometric-gated unlock response, and end-to-end interoperability tests still need implementation before it can safely replace the official PulseUnlock app. Do not configure desktop login to depend on this prototype.
+**Unlock endpoint status: experimental prototype.** A local TCP endpoint on port 39771 now handles framed unlock-request packets, decrypts the request with the paired key, and asks Android BiometricPrompt/device credential before returning the encrypted token response. Pairing advertises TCP/UDP ports 39771/39772/39773. This is not yet a complete replacement: UDP unlock broadcast reception, persistent foreground service / screen-off operation, stored pairing restoration after process restart, protocol-version and device-ID validation against a paired-device record, and end-to-end interoperability tests remain. Keep PhoneKey open during testing. Do not configure desktop login to depend on this prototype; preserve password fallback.
 
 ## Protocol references
 
