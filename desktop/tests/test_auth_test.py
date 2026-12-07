@@ -106,6 +106,52 @@ class AuthTestSessionTests(unittest.TestCase):
                 session.close()
 
 
+
+    def test_keyring_unlock_requires_valid_phone_signature(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "devices.json"
+            private_key = ec.generate_private_key(ec.SECP256R1())
+            public_der = private_key.public_key().public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            path.write_text(json.dumps({
+                "schema": 1,
+                "users": {"rena": {"huawei-test": {
+                    "public_key": base64.b64encode(public_der).decode("ascii"),
+                    "enabled": True,
+                }}},
+            }), encoding="utf-8")
+            session = AuthTestSession(path, "rena", lambda _device: None,
+                                      purpose="keyring-unlock")
+            try:
+                payload = json.loads(session.payload())
+                signature = private_key.sign(session.signed_message(), ec.ECDSA(hashes.SHA256()))
+                body = json.dumps({
+                    "type": "phonekey-auth-response-v1",
+                    "challenge_id": payload["challenge_id"],
+                    "username": "rena",
+                    "device_id": "huawei-test",
+                    "signature_base64": base64.b64encode(signature).decode("ascii"),
+                    "keyring_secret_base64": base64.b64encode(b"test-keyring-secret").decode("ascii"),
+                }).encode("utf-8")
+                with patch("phonekey_desktop.auth_test._unlock_gnome_keyring") as unlock:
+                    connection = http.client.HTTPSConnection(
+                        payload["host"], payload["port"],
+                        context=ssl._create_unverified_context(), timeout=3
+                    )
+                    connection.request("POST", "/v1/verify", body=body, headers={
+                        "Content-Type": "application/json",
+                        "X-PhoneKey-Token": payload["token"],
+                    })
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    response.read()
+                    connection.close()
+                    unlock.assert_called_once_with(b"test-keyring-secret")
+            finally:
+                session.close()
+
     def test_keyring_secret_is_passed_to_daemon_without_logging(self):
         completed = Mock(returncode=0)
         with patch("phonekey_desktop.auth_test.subprocess.run", return_value=completed) as run:
