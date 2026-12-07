@@ -13,7 +13,7 @@ jobs:
       - name: Install packaging tools
         run: sudo apt-get update && sudo apt-get install -y debhelper dpkg-dev python3-gi gir1.2-gtk-4.0 python3-qrcode python3-cryptography
       - name: Build package
-        run: dpkg-buildpackage -us -uc -b
+        run: chmod 0755 debian/rules && dpkg-buildpackage -us -uc -b
       - name: Inspect package
         run: dpkg-deb --info ../phonekey_0.1.0-1_all.deb && dpkg-deb --contents ../phonekey_0.1.0-1_all.deb
       - uses: actions/upload-artifact@v4
