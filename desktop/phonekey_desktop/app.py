@@ -222,6 +222,7 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
             GLib.idle_add(self.status.set_text, f"Телефон зарегистрирован: {device_id}\nSHA-256: {fingerprint}")
         except Exception as exc:
             GLib.idle_add(self.status.set_text, f"Регистрация отклонена: {exc}")
+            raise
 
     def cancel_pairing(self, *_args):
         if self.session:
