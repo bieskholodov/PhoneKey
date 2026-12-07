@@ -10,11 +10,11 @@ Development project for phone-assisted authentication on Debian GNOME and Androi
 - The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
 - The Debian desktop app can now issue a 30-second one-use HTTPS challenge for the single enabled enrolled phone. Android validates the pinned TLS certificate, asks for explicit confirmation, requires system owner authentication, signs the challenge with its Android Keystore key, and submits the signature for verification.
 
-The current prototype pairs devices and can perform an end-to-end signature test while the desktop user session is already running. It **does not authenticate the GNOME login session or unlock GNOME Keyring**. The signature-test HTTPS listener is temporary and exists only while the test QR is active; it is not a persistent login service or PAM integration.
+The desktop app pairs devices and can perform an end-to-end signature test in an active session. A persistent per-user `phonekeyd` service is now packaged; it uses a same-UID Unix socket and supports listing/revoking enrolled devices plus one-use signature challenges. This is a service foundation, not yet the Android-to-service network bridge.
 
 ## Build / test
 
-- Python core: see `daemon/README.md`.
+- Python core and persistent service: see `daemon/README.md`. After installing the package, enable the user service with `systemctl --user enable --now phonekeyd.service`; use `phonekeyctl status` to check it.
 - Debian package and Android debug APK are built by GitHub Actions and uploaded as short-lived workflow artifacts.
 - See `docs/PROTOCOL.md` for pairing details and protocol limitations.
 
