@@ -9,6 +9,17 @@
 - Challenges bind Linux username, device ID, nonce, issue time and expiry; default lifetime is 15 seconds and each challenge can be consumed once.
 - Registry is scoped by Linux username and device ID and supports device revocation.
 
+## QR enrollment payload v1
+
+The Android app can display a QR JSON object with these fields: `type=phonekey-enroll-v1`, `device_id`, `algorithm=ECDSA-P256-SHA256`, `public_key_der_base64`, and `fingerprint_sha256`. The Debian-side `python -m phonekeyd.enroll_qr` command accepts decoded QR JSON on standard input, validates the P-256 key and fingerprint, and enrolls it only for the invoking Linux user. The operator must compare the displayed fingerprint on the phone with the CLI output. This is a local enrollment helper, not a network pairing protocol or a complete login system.
+
+Example:
+```sh
+python -m phonekeyd.enroll_qr --registry ~/.local/share/phonekey/devices.json < decoded-phonekey-qr.json
+```
+
+The QR content is public-key material only; never put passwords, private keys, keyring secrets, or reusable login tokens into QR codes.
+
 ## Challenge signature encoding
 
 The Python verifier signs/verifies the UTF-8 bytes of seven newline-separated fields:
