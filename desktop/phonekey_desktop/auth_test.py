@@ -30,7 +30,7 @@ def _lan_ip() -> str:
 
 class AuthTestSession:
     """Serve one short-lived challenge to one already-enrolled P-256 device."""
-    def __init__(self, registry_path: Path, username: str, on_success):
+    def __init__(self, registry_path: Path, username: str, on_success, device_id: str | None = None):
         self.username = username
         self.on_success = on_success
         self.token = secrets.token_urlsafe(32)
@@ -45,11 +45,18 @@ class AuthTestSession:
             devices = data.get("users", {}).get(username, {})
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError("PhoneKey device registry unavailable") from exc
-        enabled = [(device_id, item) for device_id, item in devices.items()
+        enabled = [(candidate_id, item) for candidate_id, item in devices.items()
                    if item.get("enabled") is True]
-        if len(enabled) != 1:
-            raise RuntimeError("For this test, exactly one enabled phone must be registered")
-        self.device_id, item = enabled[0]
+        if device_id is None:
+            if len(enabled) != 1:
+                raise RuntimeError("Select a registered phone before starting the signature test")
+            self.device_id, item = enabled[0]
+        else:
+            selected = [(candidate_id, item) for candidate_id, item in enabled
+                        if candidate_id == device_id]
+            if len(selected) != 1:
+                raise RuntimeError("Selected phone is not enabled for this Linux user")
+            self.device_id, item = selected[0]
         raw = base64.b64decode(item["public_key"], validate=True)
         self.public_key = serialization.load_der_public_key(raw)
         if not isinstance(self.public_key, ec.EllipticCurvePublicKey) or not isinstance(self.public_key.curve, ec.SECP256R1):
