@@ -4,12 +4,14 @@ import json
 import ssl
 import tempfile
 import unittest
+import subprocess
+from unittest.mock import patch, Mock
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from phonekey_desktop.auth_test import AuthTestSession
+from phonekey_desktop.auth_test import AuthTestSession, _unlock_gnome_keyring
 
 
 class AuthTestSessionTests(unittest.TestCase):
@@ -102,6 +104,23 @@ class AuthTestSessionTests(unittest.TestCase):
                 self.assertEqual(json.loads(session.payload())["device_id"], "backup-phone")
             finally:
                 session.close()
+
+
+    def test_keyring_secret_is_passed_to_daemon_without_logging(self):
+        completed = Mock(returncode=0)
+        with patch("phonekey_desktop.auth_test.subprocess.run", return_value=completed) as run:
+            _unlock_gnome_keyring(b"secret-for-test")
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["/usr/bin/gnome-keyring-daemon", "--unlock"])
+        self.assertEqual(kwargs["input"], b"secret-for-test\n")
+        self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+
+    def test_keyring_secret_validation(self):
+        with self.assertRaises(ValueError):
+            _unlock_gnome_keyring(b"")
+        with self.assertRaises(ValueError):
+            _unlock_gnome_keyring(b"bad\x00secret")
 
 
 if __name__ == "__main__":
