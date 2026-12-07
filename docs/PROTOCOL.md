@@ -27,7 +27,7 @@ This is an end-to-end cryptographic test in an already-running desktop session. 
 
 ## Not implemented — do not enable login
 
-1. Phone-driven challenge/signature authentication over a persistent desktop service or login-time IPC.
+1. Persistent challenge/signature service with systemd lifecycle and login-time IPC. The temporary desktop-session signature test is implemented, but it cannot be used during login.
 2. systemd service with OS-level peer authorization and robust service lifecycle.
 3. PAM integration and a separately reviewed GNOME Keyring secret-release/unlock mechanism.
 4. Production release signing, recovery-tested installer and security review.
