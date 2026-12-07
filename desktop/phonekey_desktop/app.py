@@ -22,6 +22,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from .auth_test import AuthTestSession
 
 
 REGISTRY = Path.home() / ".local/share/phonekey/devices.json"
@@ -148,6 +149,7 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         super().__init__(application=app, title="PhoneKey")
         self.set_default_size(620, 720)
         self.session = None
+        self.auth_session = None
         self.qr_image = Gtk.Picture()
         self.qr_image.set_can_shrink(True)
         self.qr_image.set_size_request(360, 360)
@@ -156,6 +158,8 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         self.status.set_selectable(True)
         self.start_button = Gtk.Button(label="Показать QR для подключения телефона")
         self.start_button.connect("clicked", self.start_pairing)
+        self.auth_button = Gtk.Button(label="Проверить подпись телефона")
+        self.auth_button.connect("clicked", self.start_auth_test)
         self.cancel_button = Gtk.Button(label="Отменить")
         self.cancel_button.connect("clicked", self.cancel_pairing)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -167,6 +171,7 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         box.append(self.qr_image)
         box.append(self.status)
         box.append(self.start_button)
+        box.append(self.auth_button)
         box.append(self.cancel_button)
         self.set_child(box)
 
@@ -224,7 +229,29 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
             GLib.idle_add(self.status.set_text, f"Регистрация отклонена: {exc}")
             raise
 
+    def start_auth_test(self, *_args):
+        self.cancel_pairing()
+        try:
+            self.auth_session = AuthTestSession(REGISTRY, getpass.getuser(), self.on_auth_success)
+            qr = qrcode.QRCode(box_size=8, border=4)
+            qr.add_data(self.auth_session.payload())
+            qr.make(fit=True)
+            image = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+            output = io.BytesIO()
+            image.save(output, format="PNG")
+            texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(output.getvalue()))
+            self.qr_image.set_paintable(texture)
+            self.status.set_text("Одноразовый запрос подписи создан на 30 секунд. Отсканируйте QR приложением PhoneKey и подтвердите действие на телефоне. Это проверка в пользовательском сеансе, не вход в GNOME.")
+        except Exception as exc:
+            self.status.set_text(f"Не удалось начать проверку: {exc}")
+
+    def on_auth_success(self, device_id):
+        GLib.idle_add(self.status.set_text, f"Подпись проверена для устройства {device_id}. Вход в GNOME и разблокировка GNOME Keyring не выполнялись.")
+
     def cancel_pairing(self, *_args):
+        if self.auth_session:
+            self.auth_session.close()
+            self.auth_session = None
         if self.session:
             self.session.close()
             self.session = None
