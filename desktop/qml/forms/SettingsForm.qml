@@ -75,6 +75,10 @@ Form {
                                         text: "Portuguese (Brazil)"
                                         val: "pt_BR"
                                     }
+                                    ListElement {
+                                        text: "Русский"
+                                        val: "ru_RU"
+                                    }
                                 }
                                 textRole: 'text'
                                 currentIndex: {
