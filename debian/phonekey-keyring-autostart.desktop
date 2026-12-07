@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=PhoneKey Keyring Unlock
+Comment=Show a one-use QR for phone-authorized GNOME Keyring unlock after login
+Exec=phonekey --keyring-unlock-on-start
+Icon=phonekey
+Terminal=false
+Type=Application
+X-GNOME-Autostart-enabled=true
