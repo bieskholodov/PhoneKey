@@ -1,0 +1,387 @@
+package bies.dyndns.idknet.com
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Base64
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var status: TextView
+    private lateinit var preview: PreviewView
+    private lateinit var codeInput: EditText
+    private lateinit var pairButton: Button
+    private var payload: PairingPayload? = null
+    private var scanning = true
+    private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val scanner by lazy { BarcodeScanning.getClient() }
+
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera() else status.text = "Для сканирования QR разреши доступ к камере. Можно ввести код вручную."
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "PhoneKey"
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 16, 20, 16)
+            setBackgroundColor(android.graphics.Color.rgb(16, 19, 27))
+        }
+        val heading = TextView(this).apply {
+            text = "PhoneKey"
+            textSize = 28f
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        status = TextView(this).apply {
+            text = "Сканируй QR-код, показанный PulseUnlock на Debian. Для локального сопряжения оба устройства должны быть в одной сети Wi-Fi."
+            textSize = 15f
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 10, 0, 12)
+        }
+        preview = PreviewView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        codeInput = EditText(this).apply {
+            hint = "Или вставь код сопряжения"
+            setSingleLine(true)
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(android.graphics.Color.GRAY)
+        }
+        pairButton = Button(this).apply {
+            text = "Сопрячь с Debian"
+            isEnabled = false
+            setOnClickListener {
+                val p = payload ?: parsePayload(codeInput.text.toString())
+                if (p == null) {
+                    status.text = "Код не распознан. Вставь код сопряжения или отсканируй QR."
+                } else {
+                    payload = p
+                    pair(p)
+                }
+            }
+        }
+        val decodeButton = Button(this).apply {
+            text = "Проверить введённый код"
+            setOnClickListener {
+                val p = parsePayload(codeInput.text.toString())
+                if (p == null) status.text = "Неверный QR или код сопряжения."
+                else {
+                    payload = p
+                    pairButton.isEnabled = true
+                    status.text = "Код распознан: метод ${p.method}. Нажми «Сопрячь с Debian»."
+                }
+            }
+        }
+        root.addView(heading)
+        root.addView(status)
+        root.addView(preview)
+        root.addView(codeInput)
+        root.addView(decodeButton)
+        root.addView(pairButton)
+        setContentView(root)
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun startCamera() {
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            val provider = providerFuture.get()
+            val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis.setAnalyzer(cameraExecutor) { image ->
+                if (!scanning) { image.close(); return@setAnalyzer }
+                scanFrame(image)
+            }
+            try {
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Не удалось запустить камеру: ${e.message}" }
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun scanFrame(proxy: ImageProxy) {
+        val media = proxy.image
+        if (media == null) { proxy.close(); return }
+        val input = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
+        scanner.process(input)
+            .addOnSuccessListener { codes ->
+                val raw = codes.firstOrNull()?.rawValue ?: return@addOnSuccessListener
+                val parsed = parsePayload(raw) ?: return@addOnSuccessListener
+                scanning = false
+                payload = parsed
+                runOnUiThread {
+                    codeInput.setText(raw)
+                    pairButton.isEnabled = true
+                    status.text = "QR распознан: метод ${parsed.method}. Проверь, что это твой компьютер, затем нажми сопряжение."
+                }
+            }
+            .addOnCompleteListener { proxy.close() }
+    }
+
+    private fun parsePayload(input: String): PairingPayload? {
+        val cleaned = input.trim().replace("-", "").replace(" ", "")
+        val jsonText = if (cleaned.startsWith("{")) cleaned else try { Base32.decode(cleaned).toString(Charsets.UTF_8) } catch (_: Exception) { return null }
+        return try {
+            val j = JSONObject(jsonText)
+            val key = j.optString("encKey")
+            val method = j.optString("method").uppercase()
+            if (key.length < 32 || method !in setOf("TCP", "UDP", "MANUAL_UDP", "BLUETOOTH", "CLOUD")) return null
+            PairingPayload(
+                serverId = j.optString("serverId"),
+                ip = j.optString("ip"),
+                port = j.optInt("port", 0),
+                method = method,
+                encKey = key
+            ).takeIf { it.serverId.isNotBlank() || it.ip.isNotBlank() }
+        } catch (_: Exception) { null }
+    }
+
+    private fun pair(p: PairingPayload) {
+        pairButton.isEnabled = false
+        status.text = "Поиск компьютера и защищённое сопряжение…"
+        worker.execute {
+            try {
+                val endpoint = if (p.ip.isNotBlank()) Endpoint(p.ip, p.port) else discover(p)
+                val response = performPairing(endpoint, p)
+                SecureStore(this).save(JSONObject().apply {
+                    put("deviceId", response.optString("deviceId"))
+                    put("deviceName", response.optString("deviceName"))
+                    put("deviceOS", response.optString("deviceOS"))
+                    put("pairingMethod", response.optString("pairingMethod"))
+                    put("unlockServerPort", response.optInt("unlockServerPort"))
+                    put("userName", response.optString("userName"))
+                    put("passwordKey", response.optString("passwordKey"))
+                    put("encKey", p.encKey)
+                    put("host", endpoint.host)
+                    put("pairedAt", System.currentTimeMillis())
+                }.toString())
+                runOnUiThread {
+                    status.text = "Сопряжение завершено с ${response.optString("deviceName")}. Данные сохранены в Android Keystore."
+                    pairButton.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Сопряжение не удалось: ${e.message ?: "ошибка протокола"}. Проверь Wi-Fi и что окно сопряжения открыто в PulseUnlock."
+                    pairButton.isEnabled = true
+                    scanning = true
+                }
+            }
+        }
+    }
+
+    private fun discover(p: PairingPayload): Endpoint {
+        if (p.method == "CLOUD" || p.method == "BLUETOOTH") {
+            throw IllegalStateException("Для CLOUD/Bluetooth требуется отдельный транспорт; сейчас поддерживается локальное Wi-Fi сопряжение.")
+        }
+        val socket = DatagramSocket(null)
+        socket.reuseAddress = true
+        socket.broadcast = true
+        socket.bind(InetSocketAddress(p.port))
+        socket.soTimeout = 15_000
+        try {
+            val buffer = ByteArray(4096)
+            val deadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < deadline) {
+                val packet = DatagramPacket(buffer, buffer.size)
+                socket.receive(packet)
+                val plain = try { Crypto.decryptPacket(packet.data.copyOf(packet.length), p.encKey) } catch (_: Exception) { continue }
+                val beacon = try { JSONObject(String(plain, Charsets.UTF_8)) } catch (_: Exception) { continue }
+                if (beacon.optString("serverId") == p.serverId && beacon.optString("ip").isNotBlank()) {
+                    return Endpoint(beacon.getString("ip"), beacon.getInt("port"))
+                }
+            }
+        } finally { socket.close() }
+        throw IllegalStateException("Компьютер не найден в локальной сети (тайм-аут 15 секунд).")
+    }
+
+    private fun performPairing(endpoint: Endpoint, p: PairingPayload): JSONObject {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 8_000)
+            socket.soTimeout = 8_000
+            val localIp = socket.localAddress.hostAddress ?: ""
+            val init = JSONObject().apply {
+                put("protoVersion", "4.0.0")
+                put("deviceUUID", UUID.randomUUID().toString())
+                put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                put("ipAddress", localIp)
+                put("tcpPort", 0)
+                put("udpPort", 0)
+                put("udpManualPort", 0)
+                put("cloudToken", "")
+            }.toString().toByteArray(Charsets.UTF_8)
+            val encrypted = Crypto.encryptPacket(init, p.encKey)
+            val out = DataOutputStream(socket.getOutputStream())
+            out.writeLong(PACKET_HEADER)
+            out.writeShort(PACKET_PAIR_INIT)
+            out.writeShort(encrypted.size)
+            out.write(encrypted)
+            out.flush()
+
+            val input = DataInputStream(socket.getInputStream())
+            val header = input.readLong()
+            if (header != PACKET_HEADER) throw IllegalStateException("Неверный заголовок пакета")
+            val packetId = input.readUnsignedShort()
+            val size = input.readUnsignedShort()
+            if (size !in 1..4096) throw IllegalStateException("Некорректный размер ответа")
+            val body = ByteArray(size)
+            input.readFully(body)
+            if (packetId != PACKET_PAIR_RESPONSE) throw IllegalStateException("Неожиданный пакет: $packetId")
+            val decoded = JSONObject(String(Crypto.decryptPacket(body, p.encKey), Charsets.UTF_8))
+            if (decoded.optString("errMsg").isNotBlank()) throw IllegalStateException(decoded.getString("errMsg"))
+            val data = decoded.optJSONObject("data") ?: throw IllegalStateException("Ответ не содержит данные")
+            if (data.optString("passwordKey").isBlank() || data.optString("deviceId").isBlank()) {
+                throw IllegalStateException("В ответе отсутствуют обязательные ключи")
+            }
+            return data
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cameraExecutor.shutdown()
+        worker.shutdown()
+        scanner.close()
+    }
+
+    data class PairingPayload(val serverId: String, val ip: String, val port: Int, val method: String, val encKey: String)
+    data class Endpoint(val host: String, val port: Int)
+
+    companion object {
+        private const val PACKET_HEADER = 0xDB065AC7AFDFA4CCuL.toLong()
+        private const val PACKET_PAIR_INIT = 0x50
+        private const val PACKET_PAIR_RESPONSE = 0x51
+    }
+}
+
+private object Crypto {
+    private const val IV_SIZE = 16
+    private const val SALT_SIZE = 16
+    private const val TAG_SIZE = 16
+    private const val TIMEOUT_MS = 30_000L
+
+    private fun derive(password: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, 65535, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+
+    private fun encrypt(data: ByteArray, password: String): ByteArray {
+        val iv = ByteArray(IV_SIZE).also { SecureRandom().nextBytes(it) }
+        val salt = ByteArray(SALT_SIZE).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(derive(password, salt), "AES"), GCMParameterSpec(128, iv))
+        return iv + salt + cipher.doFinal(data)
+    }
+
+    private fun decrypt(data: ByteArray, password: String): ByteArray {
+        require(data.size >= IV_SIZE + SALT_SIZE + TAG_SIZE) { "Зашифрованный пакет слишком короткий" }
+        val iv = data.copyOfRange(0, IV_SIZE)
+        val salt = data.copyOfRange(IV_SIZE, IV_SIZE + SALT_SIZE)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(derive(password, salt), "AES"), GCMParameterSpec(128, iv))
+        return cipher.doFinal(data, IV_SIZE + SALT_SIZE, data.size - IV_SIZE - SALT_SIZE)
+    }
+
+    fun encryptPacket(data: ByteArray, password: String): ByteArray {
+        require(data.size <= 2048)
+        val timestamp = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).putLong(System.currentTimeMillis()).array()
+        return encrypt(timestamp + data, password)
+    }
+
+    fun decryptPacket(data: ByteArray, password: String): ByteArray {
+        val decoded = decrypt(data, password)
+        require(decoded.size > 8)
+        val time = ByteBuffer.wrap(decoded, 0, 8).order(ByteOrder.BIG_ENDIAN).long
+        require(kotlin.math.abs(System.currentTimeMillis() - time) <= TIMEOUT_MS) { "Время устройства не совпадает" }
+        return decoded.copyOfRange(8, decoded.size)
+    }
+}
+
+private class SecureStore(private val activity: AppCompatActivity) {
+    fun save(plain: String) {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "phonekey-pulseunlock-storage-v1"
+        val key = if (ks.containsAlias(alias)) ks.getKey(alias, null) as java.security.Key else {
+            val generator = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+                alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+            generator.init(spec)
+            generator.generateKey()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val packed = cipher.iv + encrypted
+        activity.getSharedPreferences("phonekey-secure", MODE_PRIVATE).edit()
+            .putString("paired_device", Base64.encodeToString(packed, Base64.NO_WRAP))
+            .apply()
+    }
+}
+
+private object Base32 {
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    fun decode(value: String): ByteArray {
+        val input = value.uppercase().trimEnd('=')
+        val output = java.io.ByteArrayOutputStream()
+        var buffer = 0
+        var bits = 0
+        for (ch in input) {
+            val v = ALPHABET.indexOf(ch)
+            require(v >= 0) { "Недопустимый символ Base32" }
+            buffer = (buffer shl 5) or v
+            bits += 5
+            if (bits >= 8) {
+                bits -= 8
+                output.write((buffer shr bits) and 0xff)
+            }
+        }
+        return output.toByteArray()
+    }
+}
