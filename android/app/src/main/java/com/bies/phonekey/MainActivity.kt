@@ -2,6 +2,18 @@ package com.bies.phonekey
 
 import androidx.fragment.app.FragmentActivity
 import android.content.Intent
+import android.app.AlertDialog
+import android.widget.Toast
+import java.net.URL
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import java.util.concurrent.Executors
+import java.security.MessageDigest
+import android.util.Base64
 import com.google.zxing.integration.android.IntentIntegrator
 import com.google.zxing.integration.android.IntentResult
 import android.os.Bundle
@@ -24,6 +36,7 @@ import java.security.Signature
 class MainActivity : FragmentActivity() {
     private lateinit var details: TextView
     private lateinit var pairingQr: ImageView
+    private val networkExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,9 +131,94 @@ class MainActivity : FragmentActivity() {
             if (result.contents == null) {
                 details.text = "Сканирование QR-кода отменено."
             } else {
-                details.text = "QR-код прочитан. Содержимое:\n\n" + result.contents +
-                    "\n\nПока это только чтение QR: сопряжение с Debian ещё не реализовано."
+                handleDesktopPairingQr(result.contents)
             }
+        }
+    }
+
+    private fun handleDesktopPairingQr(contents: String) {
+        try {
+            val qr = JSONObject(contents)
+            if (qr.optString("type") != "phonekey-pair-v1") {
+                details.text = "Этот QR не является запросом подключения PhoneKey от Debian."
+                return
+            }
+            val host = qr.getString("host")
+            val port = qr.getInt("port")
+            val token = qr.getString("token")
+            val linuxUser = qr.getString("linux_user")
+            val certBytes = Base64.decode(qr.getString("server_certificate_der_base64"), Base64.DEFAULT)
+            val certificate = CertificateFactory.getInstance("X.509")
+                .generateCertificate(certBytes.inputStream()) as X509Certificate
+            val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
+                .joinToString(":") { "%02X".format(it) }
+            if (digest != qr.getString("server_certificate_sha256")) {
+                details.text = "Отклонено: отпечаток TLS-сертификата не совпадает."
+                return
+            }
+            if (port !in 1024..65535 || host.isBlank() || token.length < 32) {
+                details.text = "Отклонено: некорректный запрос подключения."
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Подключить PhoneKey?")
+                .setMessage("Компьютер пользователя: $linuxUser\nАдрес: $host:$port\n\nSHA-256 сертификата:\n$digest\n\nПродолжайте только если этот QR показан вашей программой PhoneKey на Debian.")
+                .setNegativeButton("Отмена") { _, _ -> details.text = "Подключение отменено." }
+                .setPositiveButton("Подключить") { _, _ ->
+                    details.text = "Подключение к Debian…"
+                    networkExecutor.execute {
+                        val resultText = try {
+                            postEnrollment(host, port, token, certificate)
+                            "Устройство зарегистрировано на Debian для пользователя $linuxUser.\nОтпечаток TLS:\n$digest"
+                        } catch (e: Exception) {
+                            "Не удалось подключиться: ${e.javaClass.simpleName}: ${e.message}"
+                        }
+                        runOnUiThread { details.text = resultText }
+                    }
+                }
+                .show()
+        } catch (e: Exception) {
+            details.text = "Некорректный QR подключения: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    private fun postEnrollment(host: String, port: Int, token: String, certificate: X509Certificate) {
+        val trustManager = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf(certificate)
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (chain.isEmpty() || !chain[0].encoded.contentEquals(certificate.encoded)) {
+                    throw java.security.cert.CertificateException("PhoneKey server certificate pin mismatch")
+                }
+            }
+        }
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf<TrustManager>(trustManager), java.security.SecureRandom())
+        val payload = JSONObject().apply {
+            put("type", "phonekey-enroll-v1")
+            put("device_id", getSharedPreferences("phonekey", MODE_PRIVATE)
+                .getString("device_id", null) ?: UUID.randomUUID().toString().also {
+                    getSharedPreferences("phonekey", MODE_PRIVATE).edit().putString("device_id", it).apply()
+                })
+            put("algorithm", "ECDSA-P256-SHA256")
+            put("public_key_der_base64", PhoneKeyIdentity.publicKeyBase64())
+            put("fingerprint_sha256", PhoneKeyIdentity.fingerprint())
+        }.toString().toByteArray(Charsets.UTF_8)
+        val connection = (URL("https://$host:$port/v1/enroll").openConnection() as HttpsURLConnection)
+        try {
+            connection.sslSocketFactory = sslContext.socketFactory
+            connection.connectTimeout = 7000
+            connection.readTimeout = 7000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("X-PhoneKey-Token", token)
+            connection.setFixedLengthStreamingMode(payload.size)
+            connection.outputStream.use { it.write(payload) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("Debian ответил HTTP $code")
+        } finally {
+            connection.disconnect()
         }
     }
 
