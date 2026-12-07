@@ -11,7 +11,10 @@ does not enable PAM or unlock the GNOME Keyring.
 from __future__ import annotations
 
 import argparse
+import base64
 import getpass
+import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -57,9 +60,6 @@ def main() -> int:
         # Validate first without modifying the registry by using a temporary in-memory-like
         # registry is unnecessary; enroll_payload writes, so preview/approval is performed
         # by checking the payload's key fingerprint before invoking it below.
-        import json
-        import base64
-        import hashlib
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
 
