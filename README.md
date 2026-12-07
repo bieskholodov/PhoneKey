@@ -2,7 +2,7 @@
 
 Development project for phone-assisted authentication on Debian GNOME and Android.
 
-## Current status: pairing prototype
+## Current status: pairing and signature-test prototype
 
 - Debian GTK4 application builds as an installable `.deb` and displays a temporary QR for pairing.
 - Android app builds as a debug APK, scans the Debian QR, verifies the pinned temporary TLS certificate, asks for explicit user confirmation, and sends the phone's public key to Debian over HTTPS.
