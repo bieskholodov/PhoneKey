@@ -147,12 +147,15 @@ class PairingSession:
 class PhoneKeyWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="PhoneKey")
-        self.set_default_size(620, 720)
+        self.set_default_size(560, 700)
+        self.set_size_request(320, 360)
         self.session = None
         self.auth_session = None
         self.qr_image = Gtk.Picture()
         self.qr_image.set_can_shrink(True)
-        self.qr_image.set_size_request(360, 360)
+        self.qr_image.set_size_request(220, 220)
+        self.qr_image.set_halign(Gtk.Align.CENTER)
+        self.qr_image.set_valign(Gtk.Align.CENTER)
         self.status = Gtk.Label(label="Создайте QR-код и отсканируйте его в приложении PhoneKey на телефоне.")
         self.status.set_wrap(True)
         self.status.set_selectable(True)
@@ -163,8 +166,8 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         self.auth_button.connect("clicked", self.start_auth_test)
         self.cancel_button = Gtk.Button(label="Отменить")
         self.cancel_button.connect("clicked", self.cancel_pairing)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        box.set_margin_top(24); box.set_margin_bottom(24); box.set_margin_start(24); box.set_margin_end(24)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(12); box.set_margin_bottom(12); box.set_margin_start(12); box.set_margin_end(12)
         title = Gtk.Label(label="PhoneKey — привязка телефона")
         title.add_css_class("title-1")
         box.append(title)
@@ -176,7 +179,11 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         box.append(self.device_dropdown)
         box.append(self.auth_button)
         box.append(self.cancel_button)
-        self.set_child(box)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(box)
+        scroll.set_vexpand(True)
+        self.set_child(scroll)
 
     def start_pairing(self, *_args):
         self.cancel_pairing()
