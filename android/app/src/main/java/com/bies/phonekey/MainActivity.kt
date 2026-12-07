@@ -1,6 +1,6 @@
 package com.bies.phonekey
 
-import android.app.Activity
+import androidx.fragment.app.FragmentActivity
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -11,7 +11,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import java.security.Signature
 
-class MainActivity : Activity() {
+class MainActivity : FragmentActivity() {
     private lateinit var details: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
