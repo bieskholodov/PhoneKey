@@ -13,6 +13,7 @@ public:
     CHINESE_SIMPLIFIED,
     PORTUGUESE_PT,
     PORTUGUESE_BR,
+    RUSSIAN,
   };
 
   static Locale GetUserLocale();
