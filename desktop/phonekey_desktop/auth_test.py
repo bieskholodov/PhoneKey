@@ -58,7 +58,7 @@ class AuthTestSession:
         key = ec.generate_private_key(ec.SECP256R1())
         now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         cert = (x509.CertificateBuilder()
-                .subject_name(x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "PhoneKey auth test")]))
+                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "PhoneKey auth test")]))
                 .issuer_name(x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "PhoneKey auth test")]))
                 .public_key(key.public_key()).serial_number(x509.random_serial_number())
                 .not_valid_before(now).not_valid_after(now + __import__("datetime").timedelta(minutes=2))
