@@ -89,7 +89,7 @@ class AuthTestSession:
                     if payload.get("type") != "phonekey-auth-response-v1":
                         raise ValueError("unsupported payload")
                     with outer.lock:
-                        if outer.used or int(time.time()) > outer.expires_at:
+                        if outer.used or int(time.time()) >= outer.expires_at:
                             self.send_error(403)
                             return
                         if payload.get("challenge_id") != outer.challenge_id:
@@ -120,6 +120,9 @@ class AuthTestSession:
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+        self.expiry_timer = threading.Timer(30, self.close)
+        self.expiry_timer.daemon = True
+        self.expiry_timer.start()
 
     def signed_message(self) -> bytes:
         return "\n".join(("phonekey-auth-v1", self.challenge_id, self.username,
@@ -145,6 +148,9 @@ class AuthTestSession:
         }, separators=(",", ":"))
 
     def close(self) -> None:
+        timer = getattr(self, "expiry_timer", None)
+        if timer is not None and timer is not threading.current_thread():
+            timer.cancel()
         self.server.shutdown()
         self.server.server_close()
         for path in self.temp_paths:
