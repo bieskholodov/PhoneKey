@@ -164,6 +164,8 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         self.device_dropdown = Gtk.DropDown.new_from_strings(["Выберите телефон"])
         self.auth_button = Gtk.Button(label="Проверить подпись телефона")
         self.auth_button.connect("clicked", self.start_auth_test)
+        self.keyring_button = Gtk.Button(label="Разблокировать GNOME Keyring телефоном")
+        self.keyring_button.connect("clicked", self.start_keyring_unlock)
         self.cancel_button = Gtk.Button(label="Отменить")
         self.cancel_button.connect("clicked", self.cancel_pairing)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -178,6 +180,7 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         box.append(Gtk.Label(label="Телефон для проверки подписи:"))
         box.append(self.device_dropdown)
         box.append(self.auth_button)
+        box.append(self.keyring_button)
         box.append(self.cancel_button)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -240,6 +243,12 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
             raise
 
     def start_auth_test(self, *_args):
+        self._start_auth_test("signature-test")
+
+    def start_keyring_unlock(self, *_args):
+        self._start_auth_test("keyring-unlock")
+
+    def _start_auth_test(self, purpose):
         self.cancel_pairing()
         try:
             registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
@@ -256,7 +265,9 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
                 selected_index = 0
             selected_device = model.get_string(selected_index)
             self.auth_session = AuthTestSession(
-                REGISTRY, getpass.getuser(), self.on_auth_success, selected_device)
+                REGISTRY, getpass.getuser(),
+                lambda device_id: self.on_auth_success(device_id, purpose),
+                selected_device, purpose=purpose)
             qr = qrcode.QRCode(box_size=8, border=4)
             qr.add_data(self.auth_session.payload())
             qr.make(fit=True)
@@ -265,12 +276,19 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
             image.save(output, format="PNG")
             texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(output.getvalue()))
             self.qr_image.set_paintable(texture)
-            self.status.set_text("Одноразовый запрос подписи создан на 30 секунд. Отсканируйте QR приложением PhoneKey и подтвердите действие на телефоне. Это проверка в пользовательском сеансе, не вход в GNOME.")
+            if purpose == "keyring-unlock":
+                self.status.set_text("Запрос разблокировки Login Keyring действует 30 секунд. На телефоне заранее сохраните пароль keyring в защищённом хранилище, затем отсканируйте QR и подтвердите действие.")
+            else:
+                self.status.set_text("Одноразовый запрос подписи создан на 30 секунд. Отсканируйте QR приложением PhoneKey и подтвердите действие на телефоне. Это проверка в пользовательском сеансе, не вход в GNOME.")
         except Exception as exc:
             self.status.set_text(f"Не удалось начать проверку: {exc}")
 
-    def on_auth_success(self, device_id):
-        GLib.idle_add(self.status.set_text, f"Подпись проверена для устройства {device_id}. Вход в GNOME и разблокировка GNOME Keyring не выполнялись.")
+    def on_auth_success(self, device_id, purpose="signature-test"):
+        if purpose == "keyring-unlock":
+            message = f"GNOME Keyring разблокирован телефоном {device_id}."
+        else:
+            message = f"Подпись проверена для устройства {device_id}. Вход в GNOME и разблокировка GNOME Keyring не выполнялись."
+        GLib.idle_add(self.status.set_text, message)
 
     def cancel_pairing(self, *_args):
         if self.auth_session:
