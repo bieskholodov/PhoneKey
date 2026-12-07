@@ -34,7 +34,7 @@ jobs:
           test -f /tmp/pcbu-desktop/CMakeLists.txt
           test -d /tmp/pcbu-desktop/common
           test -d /tmp/pcbu-desktop/desktop
-          rsync -a --delete --exclude='.git' /tmp/pcbu-desktop/ ./
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/***' /tmp/pcbu-desktop/ ./
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
