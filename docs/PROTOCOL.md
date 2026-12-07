@@ -1,31 +1,33 @@
 # PhoneKey protocol status
 
-## Implemented in the development branch
+## Implemented development components
 
-- Android creates a P-256 ECDSA key pair in Android Keystore.
-- The Android private key is non-exportable; the UI displays the DER-encoded public key as Base64 and its SHA-256 fingerprint.
-- The Debian-side Python verifier accepts ECDSA P-256 public keys encoded as X.509 SubjectPublicKeyInfo DER, as well as the prototype's legacy raw Ed25519 keys.
-- Authentication challenges are bound to Linux username, device ID, nonce, issue time and expiry, expire after 15 seconds by default, and are single-use.
-- The registry supports multiple Linux usernames and multiple devices per username; revocation is per user/device pair.
+- Android P-256 ECDSA key pair stored in Android Keystore; private key is non-exportable.
+- The key is configured to require system owner authentication for every signing operation (strong biometric or device credential).
+- The app includes a local-only signing test that invokes Android's system authentication prompt.
+- Debian verifier accepts ECDSA P-256 SubjectPublicKeyInfo DER public keys and legacy raw Ed25519 keys.
+- Challenges bind Linux username, device ID, nonce, issue time and expiry; default lifetime is 15 seconds and each challenge can be consumed once.
+- Registry is scoped by Linux username and device ID and supports device revocation.
 
-## Still not implemented — do not use for login
+## Challenge signature encoding
 
-1. Pairing flow that authenticates the computer to the phone.
+The Python verifier signs/verifies the UTF-8 bytes of seven newline-separated fields:
+1. \`phonekey-auth-v1\`
+2. challenge ID
+3. Linux username
+4. device ID
+5. random nonce
+6. issued-at Unix timestamp (decimal)
+7. expiry Unix timestamp (decimal)
+
+The eventual transport implementation must reject CR/LF and control characters in username/device identifiers, validate all message sizes, and use the exact same byte sequence on Android and Linux. Do not accept client-provided timestamps or identity fields without comparing them to the server-side challenge record.
+
+## Not implemented — do not enable login
+
+1. Pairing flow that authenticates the desktop to the phone and verifies the desktop's identity.
 2. Authenticated encrypted transport between Android and Debian.
-3. Phone-side biometric/device-credential confirmation before signing.
-4. Network or local IPC daemon, pairing CLI, packaging, or installer.
-5. PAM integration and GNOME Keyring secret release/unlock.
+3. A network/local IPC daemon and authenticated pairing CLI.
+4. PAM integration and a separately reviewed GNOME Keyring secret-release/unlock mechanism.
+5. Debian package, Android APK build/signing and recovery-tested installer.
 
-## Required security properties
-
-1. Never export the phone private key.
-2. Pair with a short-lived single-use nonce and verify the desktop identity.
-3. Use an authenticated encrypted channel (TLS 1.3 with pinned identity or a reviewed Noise implementation).
-4. Bind signed challenges to a fresh nonce, request ID, Linux username, device ID, session context and short expiry.
-5. Reject replayed, expired and context-mismatched requests.
-6. Require explicit user approval before releasing any secret.
-7. Do not log secrets or pass them through command-line arguments or environment variables.
-8. Preserve password login if the phone is unavailable.
-9. Test PAM changes in a VM with recovery access before touching the main system.
-
-A signature proves possession of the enrolled phone key; it does not itself decrypt GNOME Keyring. Keyring unlocking requires a separately designed and reviewed secret-release mechanism. The current Android screen is an identity-key prototype, not a login authenticator.
+A signature proves possession of the enrolled phone key after the phone's authentication gate; it does not itself decrypt GNOME Keyring. Do not modify PAM or install the current PAM stub. Preserve password login and test any future PAM integration in a VM with recovery access first.
