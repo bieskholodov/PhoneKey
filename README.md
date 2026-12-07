@@ -10,7 +10,7 @@ Development project for phone-assisted authentication on Debian GNOME and Androi
 - The Python core verifies short-lived, single-use signatures and isolates device registrations by Linux username.
 - The Debian desktop app can now issue a 30-second one-use HTTPS challenge for the single enabled enrolled phone. Android validates the pinned TLS certificate, asks for explicit confirmation, requires system owner authentication, signs the challenge with its Android Keystore key, and submits the signature for verification.
 
-The desktop app pairs devices and supports an explicit phone-authorized GNOME Keyring unlock in an already logged-in session. The Android app can encrypt the Login Keyring password with AES-GCM under an authentication-gated Android Keystore key. During unlock, it sends the secret only through certificate-pinned TLS; PhoneKey does not write it to disk. The persistent per-user `phonekeyd` service is also packaged, but its IPC API is not yet connected to the Android network flow.
+The desktop app pairs devices and supports phone-authorized GNOME Keyring unlock after login. The package adds a GNOME autostart entry that opens PhoneKey and displays a short-lived unlock QR; the user scans it with the phone and confirms with the Android system credential/biometric. The Android app can encrypt the Login Keyring password with AES-GCM under an authentication-gated Android Keystore key. During unlock, it sends the secret only through certificate-pinned TLS; PhoneKey does not write it to disk. The persistent per-user `phonekeyd` service is also packaged, but its IPC API is not yet connected to the Android network flow.
 
 ## Build / test
 
