@@ -290,7 +290,7 @@ class MainActivity : AppCompatActivity() {
     data class Endpoint(val host: String, val port: Int)
 
     companion object {
-        private const val PACKET_HEADER = 0xDB065AC7AFDFA4CCuL.toLong()
+        private val PACKET_HEADER = java.lang.Long.parseUnsignedLong("DB065AC7AFDFA4CC", 16)
         private const val PACKET_PAIR_INIT = 0x50
         private const val PACKET_PAIR_RESPONSE = 0x51
     }
