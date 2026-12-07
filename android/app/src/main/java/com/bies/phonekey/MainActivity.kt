@@ -140,6 +140,10 @@ class MainActivity : FragmentActivity() {
     private fun handleDesktopPairingQr(contents: String) {
         try {
             val qr = JSONObject(contents)
+            if (qr.optString("type") == "phonekey-auth-v1") {
+                handleAuthTestQr(qr)
+                return
+            }
             if (qr.optString("type") != "phonekey-pair-v1") {
                 details.text = "Этот QR не является запросом подключения PhoneKey от Debian."
                 return
@@ -183,6 +187,150 @@ class MainActivity : FragmentActivity() {
                 .show()
         } catch (e: Exception) {
             details.text = "Некорректный QR подключения: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+
+    private fun handleAuthTestQr(qr: JSONObject) {
+        try {
+            val host = qr.getString("host")
+            val port = qr.getInt("port")
+            val token = qr.getString("token")
+            val linuxUser = qr.getString("linux_user")
+            val deviceId = qr.getString("device_id")
+            val challengeId = qr.getString("challenge_id")
+            val nonce = qr.getString("nonce")
+            val issuedAt = qr.getLong("issued_at")
+            val expiresAt = qr.getLong("expires_at")
+            val now = System.currentTimeMillis() / 1000
+            val localDeviceId = getSharedPreferences("phonekey", MODE_PRIVATE).getString("device_id", null)
+            if (localDeviceId.isNullOrBlank() || localDeviceId != deviceId) {
+                details.text = "Отклонено: запрос предназначен для другого устройства. Проверьте регистрацию телефона на этом Debian."
+                return
+            }
+            if (port !in 1024..65535 || host.isBlank() || token.length < 32 ||
+                challengeId.isBlank() || nonce.length < 32 || issuedAt > now + 5 ||
+                expiresAt <= now || expiresAt - issuedAt !in 1..60) {
+                details.text = "Отклонено: запрос подписи некорректен или просрочен."
+                return
+            }
+            val certBytes = Base64.decode(qr.getString("server_certificate_der_base64"), Base64.DEFAULT)
+            val certificate = CertificateFactory.getInstance("X.509")
+                .generateCertificate(certBytes.inputStream()) as X509Certificate
+            val fingerprintBytes = MessageDigest.getInstance("SHA-256").digest(certBytes)
+            val fingerprintHex = fingerprintBytes.joinToString("") { "%02X".format(it) }
+            val expectedFingerprint = qr.getString("server_certificate_sha256")
+                .replace(":", "").replace(" ", "").uppercase()
+            if (fingerprintHex != expectedFingerprint) {
+                details.text = "Отклонено: отпечаток TLS-сертификата не совпадает."
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Подтвердить PhoneKey?")
+                .setMessage("Компьютер: " + linuxUser + "\nУстройство: " + deviceId + "\nЗапрос действует до " + expiresAt + ".\nSHA-256 TLS:\n" +
+                    fingerprintBytes.joinToString(":") { "%02X".format(it) } +
+                    "\n\nПодтверждайте только если запрос создан вами в PhoneKey на Debian.")
+                .setNegativeButton("Отмена") { _, _ -> details.text = "Подтверждение отменено." }
+                .setPositiveButton("Продолжить") { _, _ ->
+                    val message = listOf("phonekey-auth-v1", challengeId, linuxUser, deviceId,
+                        nonce, issuedAt.toString(), expiresAt.toString()).joinToString("\n").toByteArray(Charsets.UTF_8)
+                    try {
+                        val signer = PhoneKeyIdentity.prepareSignature(message)
+                        val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+                            details.text = "Подтверждение недоступно. Настройте системный PIN или сильную биометрию Android."
+                            return@setPositiveButton
+                        }
+                        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+                            object : BiometricPrompt.AuthenticationCallback() {
+                                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                    super.onAuthenticationSucceeded(result)
+                                    val authenticatedSigner = result.cryptoObject?.signature
+                                    if (authenticatedSigner == null) {
+                                        details.text = "Android не вернул подтверждённую подпись."
+                                        return
+                                    }
+                                    val signature = try { PhoneKeyIdentity.finishSignature(authenticatedSigner) }
+                                    catch (e: Exception) {
+                                        details.text = "Не удалось подписать запрос: " + e.javaClass.simpleName
+                                        return
+                                    }
+                                    details.text = "Подтверждение получено. Проверяю подпись на Debian…"
+                                    networkExecutor.execute {
+                                        val resultText = try {
+                                            postAuthTest(host, port, token, certificate, challengeId, linuxUser, deviceId, signature)
+                                            "Успех: Debian проверил подпись телефона. Это тест в пользовательском сеансе; вход в GNOME и GNOME Keyring ещё не подключены."
+                                        } catch (e: Exception) {
+                                            "Debian отклонил подпись: " + e.javaClass.simpleName + ": " + e.message
+                                        }
+                                        runOnUiThread { details.text = resultText }
+                                    }
+                                }
+                                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                    super.onAuthenticationError(errorCode, errString)
+                                    details.text = "Подтверждение отменено/не удалось: " + errString
+                                }
+                                override fun onAuthenticationFailed() {
+                                    super.onAuthenticationFailed()
+                                    details.text = "Владелец не подтверждён. Повторите попытку."
+                                }
+                            })
+                        prompt.authenticate(
+                            BiometricPrompt.PromptInfo.Builder()
+                                .setTitle("Подтвердите PhoneKey")
+                                .setSubtitle("Разрешить одноразовую подпись для " + linuxUser)
+                                .setAllowedAuthenticators(allowed)
+                                .build(),
+                            BiometricPrompt.CryptoObject(signer)
+                        )
+                    } catch (e: Exception) {
+                        details.text = "Не удалось подготовить подпись: " + e.javaClass.simpleName + ": " + e.message
+                    }
+                }
+                .show()
+        } catch (e: Exception) {
+            details.text = "Некорректный запрос PhoneKey: " + e.javaClass.simpleName + ": " + e.message
+        }
+    }
+
+    private fun postAuthTest(
+        host: String, port: Int, token: String, certificate: X509Certificate,
+        challengeId: String, username: String, deviceId: String, signature: String
+    ) {
+        val trustManager = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf(certificate)
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (chain.isEmpty() || !chain[0].encoded.contentEquals(certificate.encoded)) {
+                    throw java.security.cert.CertificateException("PhoneKey server certificate pin mismatch")
+                }
+            }
+        }
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf<TrustManager>(trustManager), java.security.SecureRandom())
+        val payload = JSONObject().apply {
+            put("type", "phonekey-auth-response-v1")
+            put("challenge_id", challengeId)
+            put("username", username)
+            put("device_id", deviceId)
+            put("signature_base64", signature)
+        }.toString().toByteArray(Charsets.UTF_8)
+        val connection = (URL("https://" + host + ":" + port + "/v1/verify").openConnection() as HttpsURLConnection)
+        try {
+            connection.sslSocketFactory = sslContext.socketFactory
+            connection.connectTimeout = 7000
+            connection.readTimeout = 7000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("X-PhoneKey-Token", token)
+            connection.setFixedLengthStreamingMode(payload.size)
+            connection.outputStream.use { it.write(payload) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("Debian ответил HTTP " + code)
+        } finally {
+            connection.disconnect()
         }
     }
 
