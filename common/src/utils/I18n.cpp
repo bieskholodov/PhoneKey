@@ -5,6 +5,7 @@
 #include "generated/LANG_DE_DE.h"
 #include "generated/LANG_EN_US.h"
 #include "generated/LANG_PT_BR.h"
+#include "generated/LANG_RU_RU.h"
 #include "generated/LANG_PT_PT.h"
 #include "generated/LANG_ZH_CN.h"
 
@@ -23,6 +24,9 @@ std::string I18n::Get(const std::string &key) {
       break;
     case LocaleHelper::Locale::PORTUGUESE_BR:
       langJson = &LANG_PT_BR_DATA;
+      break;
+    case LocaleHelper::Locale::RUSSIAN:
+      langJson = &LANG_RU_RU_DATA;
       break;
     case LocaleHelper::Locale::ENGLISH:
     default:
