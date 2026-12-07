@@ -22,3 +22,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest discover -s tests -v
+      - name: Test desktop signature challenge
+        env:
+          PYTHONPATH: desktop
+        run: python -m unittest discover -s desktop/tests -v
