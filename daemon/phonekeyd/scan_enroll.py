@@ -57,9 +57,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         payload = decode_qr_image(args.image)
-        # Validate first without modifying the registry by using a temporary in-memory-like
-        # registry is unnecessary; enroll_payload writes, so preview/approval is performed
-        # by checking the payload's key fingerprint before invoking it below.
+        # Show and confirm the key fingerprint before the enrollment function writes the registry.
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -69,8 +67,11 @@ def main() -> int:
         encoded = data.get("public_key_der_base64")
         if not isinstance(encoded, str):
             raise PhoneKeyError("QR has no public key")
-        raw = base64.b64decode(encoded, validate=True)
-        key = serialization.load_der_public_key(raw)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+            key = serialization.load_der_public_key(raw)
+        except Exception as exc:
+            raise PhoneKeyError("QR public key encoding is invalid") from exc
         if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
             raise PhoneKeyError("QR key is not ECDSA P-256")
         fingerprint = ":".join(f"{b:02X}" for b in hashlib.sha256(raw).digest())
