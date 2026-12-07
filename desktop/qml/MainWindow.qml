@@ -7,10 +7,11 @@ import PulseUnlock
 
 ApplicationWindow {
     id: window
-    width: 1024
-    height: 768
-    minimumWidth: 1024
-    minimumHeight: 768
+    width: 1200
+    height: 850
+    minimumWidth: 900
+    minimumHeight: 600
+    visibility: Window.Maximized
     visible: true
     title: QI18n.Get('product_name')
 
