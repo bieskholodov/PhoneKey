@@ -158,6 +158,7 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         self.status.set_selectable(True)
         self.start_button = Gtk.Button(label="Показать QR для подключения телефона")
         self.start_button.connect("clicked", self.start_pairing)
+        self.device_dropdown = Gtk.DropDown.new_from_strings(["Выберите телефон"])
         self.auth_button = Gtk.Button(label="Проверить подпись телефона")
         self.auth_button.connect("clicked", self.start_auth_test)
         self.cancel_button = Gtk.Button(label="Отменить")
@@ -171,6 +172,8 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
         box.append(self.qr_image)
         box.append(self.status)
         box.append(self.start_button)
+        box.append(Gtk.Label(label="Телефон для проверки подписи:"))
+        box.append(self.device_dropdown)
         box.append(self.auth_button)
         box.append(self.cancel_button)
         self.set_child(box)
@@ -232,7 +235,21 @@ class PhoneKeyWindow(Gtk.ApplicationWindow):
     def start_auth_test(self, *_args):
         self.cancel_pairing()
         try:
-            self.auth_session = AuthTestSession(REGISTRY, getpass.getuser(), self.on_auth_success)
+            registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+            devices = registry.get("users", {}).get(getpass.getuser(), {})
+            enabled_ids = sorted(device_id for device_id, item in devices.items()
+                                 if item.get("enabled") is True)
+            if not enabled_ids:
+                raise RuntimeError("Сначала зарегистрируйте телефон и повторите попытку")
+            model = Gtk.StringList.new(enabled_ids)
+            self.device_dropdown.set_model(model)
+            selected_index = self.device_dropdown.get_selected()
+            if selected_index >= len(enabled_ids):
+                self.device_dropdown.set_selected(0)
+                selected_index = 0
+            selected_device = model.get_string(selected_index)
+            self.auth_session = AuthTestSession(
+                REGISTRY, getpass.getuser(), self.on_auth_success, selected_device)
             qr = qrcode.QRCode(box_size=8, border=4)
             qr.add_data(self.auth_session.payload())
             qr.make(fit=True)
