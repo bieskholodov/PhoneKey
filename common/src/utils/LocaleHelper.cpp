@@ -25,6 +25,8 @@ LocaleHelper::Locale LocaleHelper::GetUserLocale() {
       return Locale::PORTUGUESE_PT;
     if(settingsLang == "pt_BR")
       return Locale::PORTUGUESE_BR;
+    if(settingsLang == "ru_RU")
+      return Locale::RUSSIAN;
     return Locale::ENGLISH;
   }
 
@@ -82,6 +84,8 @@ LocaleHelper::Locale LocaleHelper::DetectSystemLocale() {
     return Locale::PORTUGUESE_PT;
   else if(locale.starts_with("pt_br"))
     return Locale::PORTUGUESE_BR;
+  else if(locale.starts_with("ru"))
+    return Locale::RUSSIAN;
   return Locale::ENGLISH;
 }
 
@@ -97,6 +101,8 @@ std::string LocaleHelper::ToString(Locale locale) {
       return "Portuguese";
     case Locale::PORTUGUESE_BR:
       return "Portuguese (Brazil)";
+    case Locale::RUSSIAN:
+      return "Russian";
     default:
       return "Unknown";
   }
