@@ -25,6 +25,8 @@ import org.json.JSONObject
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -36,6 +38,7 @@ import java.security.Signature
 class MainActivity : FragmentActivity() {
     private lateinit var details: TextView
     private lateinit var pairingQr: ImageView
+    private lateinit var keyringPasswordInput: EditText
     private val networkExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +71,20 @@ class MainActivity : FragmentActivity() {
         root.addView(Button(this).apply {
             text = "Проверить ключ"
             setOnClickListener { showIdentity() }
+        })
+        keyringPasswordInput = EditText(this).apply {
+            hint = "Пароль Login Keyring (только для первичного сохранения)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        root.addView(keyringPasswordInput)
+        root.addView(Button(this).apply {
+            text = "Сохранить пароль Login Keyring защищённо"
+            setOnClickListener { saveKeyringPassword() }
+        })
+        root.addView(TextView(this).apply {
+            text = if (KeyringVault.hasSecret(this@MainActivity)) "Пароль keyring сохранён в Android Keystore" else "Пароль keyring ещё не сохранён"
+            textSize = 13f
         })
         root.addView(Button(this).apply {
             text = "Проверить защиту подписи"
@@ -193,6 +210,11 @@ class MainActivity : FragmentActivity() {
 
     private fun handleAuthTestQr(qr: JSONObject) {
         try {
+            val purpose = qr.optString("purpose", "signature-test")
+            if (purpose !in setOf("signature-test", "keyring-unlock")) {
+                details.text = "Отклонено: неизвестная операция PhoneKey."
+                return
+            }
             val host = qr.getString("host")
             val port = qr.getInt("port")
             val token = qr.getString("token")
@@ -256,15 +278,19 @@ class MainActivity : FragmentActivity() {
                                         details.text = "Не удалось подписать запрос: " + e.javaClass.simpleName
                                         return
                                     }
-                                    details.text = "Подтверждение получено. Проверяю подпись на Debian…"
-                                    networkExecutor.execute {
-                                        val resultText = try {
-                                            postAuthTest(host, port, token, certificate, challengeId, linuxUser, deviceId, signature)
-                                            "Успех: Debian проверил подпись телефона. Это тест в пользовательском сеансе; вход в GNOME и GNOME Keyring ещё не подключены."
-                                        } catch (e: Exception) {
-                                            "Debian отклонил подпись: " + e.javaClass.simpleName + ": " + e.message
+                                    if (purpose == "keyring-unlock") {
+                                        requestKeyringSecretAndSend(host, port, token, certificate, challengeId, linuxUser, deviceId, signature)
+                                    } else {
+                                        details.text = "Подтверждение получено. Проверяю подпись на Debian…"
+                                        networkExecutor.execute {
+                                            val resultText = try {
+                                                postAuthTest(host, port, token, certificate, challengeId, linuxUser, deviceId, signature)
+                                                "Успех: Debian проверил подпись телефона."
+                                            } catch (e: Exception) {
+                                                "Debian отклонил подпись: " + e.javaClass.simpleName + ": " + e.message
+                                            }
+                                            runOnUiThread { details.text = resultText }
                                         }
-                                        runOnUiThread { details.text = resultText }
                                     }
                                 }
                                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -294,9 +320,120 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun postAuthTest(
+
+    private fun saveKeyringPassword() {
+        val raw = keyringPasswordInput.text?.toString().orEmpty()
+        if (raw.isEmpty()) {
+            details.text = "Введите пароль Login Keyring для однократного защищённого сохранения."
+            return
+        }
+        try {
+            val cipher = KeyringVault.prepareEncryption()
+            val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+                details.text = "Сначала настройте системный PIN или сильную биометрию Android."
+                return
+            }
+            val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        var bytes: ByteArray? = null
+                        try {
+                            val authenticatedCipher = result.cryptoObject?.cipher
+                                ?: throw IllegalStateException("Android не подтвердил шифрование")
+                            bytes = raw.toByteArray(Charsets.UTF_8)
+                            KeyringVault.saveEncrypted(this@MainActivity, authenticatedCipher, bytes)
+                            keyringPasswordInput.setText("")
+                            details.text = "Пароль Login Keyring сохранён только в зашифрованном виде. Ключ AES остаётся в Android Keystore и требует подтверждения владельца."
+                        } catch (e: Exception) {
+                            details.text = "Не удалось сохранить пароль: " + e.javaClass.simpleName
+                        } finally {
+                            bytes?.fill(0)
+                        }
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        details.text = "Сохранение отменено: " + errString
+                    }
+                })
+            prompt.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Защитить пароль Login Keyring")
+                    .setSubtitle("Зашифровать пароль ключом Android Keystore")
+                    .setAllowedAuthenticators(allowed)
+                    .build(),
+                BiometricPrompt.CryptoObject(cipher)
+            )
+        } catch (e: Exception) {
+            details.text = "Не удалось подготовить защищённое хранилище: " + e.javaClass.simpleName
+        }
+    }
+
+    private fun requestKeyringSecretAndSend(
         host: String, port: Int, token: String, certificate: X509Certificate,
         challengeId: String, username: String, deviceId: String, signature: String
+    ) {
+        try {
+            val (cipher, ciphertext) = KeyringVault.prepareDecryption(this)
+            val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+                ciphertext.fill(0)
+                details.text = "Разблокирование отменено: настройте PIN или сильную биометрию Android."
+                return
+            }
+            val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        val secret = try {
+                            val authenticatedCipher = result.cryptoObject?.cipher
+                                ?: throw IllegalStateException("Android не подтвердил расшифрование")
+                            authenticatedCipher.doFinal(ciphertext)
+                        } catch (e: Exception) {
+                            ciphertext.fill(0)
+                            details.text = "Не удалось открыть защищённый пароль: " + e.javaClass.simpleName
+                            return
+                        }
+                        ciphertext.fill(0)
+                        details.text = "Подтверждение телефона получено. Отправляю секрет по TLS с закреплённым сертификатом…"
+                        networkExecutor.execute {
+                            val resultText = try {
+                                postAuthTest(host, port, token, certificate, challengeId, username, deviceId, signature, secret)
+                                "GNOME Keyring разблокирован. Секрет передавался только по закреплённому TLS и не сохранялся на Debian."
+                            } catch (e: Exception) {
+                                "Debian не разблокировал GNOME Keyring: " + e.javaClass.simpleName + ": " + e.message
+                            } finally {
+                                secret.fill(0)
+                            }
+                            runOnUiThread { details.text = resultText }
+                        }
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        ciphertext.fill(0)
+                        details.text = "Разблокирование отменено: " + errString
+                    }
+                })
+            prompt.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Разблокировать GNOME Keyring")
+                    .setSubtitle("Передать сохранённый пароль только этому компьютеру")
+                    .setAllowedAuthenticators(allowed)
+                    .build(),
+                BiometricPrompt.CryptoObject(cipher)
+            )
+        } catch (e: Exception) {
+            details.text = "Защищённый пароль не настроен или недоступен: " + e.javaClass.simpleName
+        }
+    }
+
+    private fun postAuthTest(
+        host: String, port: Int, token: String, certificate: X509Certificate,
+        challengeId: String, username: String, deviceId: String, signature: String,
+        keyringSecret: ByteArray? = null
     ) {
         val trustManager = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf(certificate)
@@ -315,6 +452,7 @@ class MainActivity : FragmentActivity() {
             put("username", username)
             put("device_id", deviceId)
             put("signature_base64", signature)
+            if (keyringSecret != null) put("keyring_secret_base64", Base64.encodeToString(keyringSecret, Base64.NO_WRAP))
         }.toString().toByteArray(Charsets.UTF_8)
         val connection = (URL("https://" + host + ":" + port + "/v1/verify").openConnection() as HttpsURLConnection)
         try {
