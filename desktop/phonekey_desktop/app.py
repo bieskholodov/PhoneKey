@@ -61,6 +61,8 @@ class PairingSession:
         self.cert_b64 = base64.b64encode(cert_der).decode()
         self.cert_fingerprint = hashlib.sha256(cert_der).hexdigest().upper()
         self.used = False
+        self._enroll_lock = threading.Lock()
+        self._temp_paths = []
         self.expires_at = int(time.time()) + 300
         outer = self
 
@@ -72,7 +74,7 @@ class PairingSession:
                 if self.path != "/v1/enroll":
                     self.send_error(404)
                     return
-                if int(time.time()) > outer.expires_at or outer.used or self.headers.get("X-PhoneKey-Token", "") != outer.token:
+                if int(time.time()) > outer.expires_at or self.headers.get("X-PhoneKey-Token", "") != outer.token:
                     self.send_error(403)
                     return
                 try:
@@ -82,8 +84,12 @@ class PairingSession:
                     payload = json.loads(self.rfile.read(size))
                     if payload.get("type") != "phonekey-enroll-v1":
                         raise ValueError("unsupported payload")
-                    outer.on_device(payload)
-                    outer.used = True
+                    with outer._enroll_lock:
+                        if outer.used or int(time.time()) > outer.expires_at:
+                            self.send_error(403)
+                            return
+                        outer.on_device(payload)
+                        outer.used = True
                     body = b'{"ok":true}'
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -97,18 +103,21 @@ class PairingSession:
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         import ssl
-        self.server.socket = ssl.wrap_socket(self.server.socket, server_side=True,
-            certfile=self._write_temp(self.cert_pem), keyfile=self._write_temp(self.key_pem))
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cert_path = self._write_temp(self.cert_pem)
+        key_path = self._write_temp(self.key_pem)
+        context.load_cert_chain(certfile=cert_path, keyfile=key_path)
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
-    @staticmethod
-    def _write_temp(content):
+    def _write_temp(self, content):
         import tempfile
         fd, path = tempfile.mkstemp(prefix="phonekey-", suffix=".pem")
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(content)
+        self._temp_paths.append(path)
         return path
 
     def payload(self):
@@ -126,6 +135,12 @@ class PairingSession:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+        for path in self._temp_paths:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+        self._temp_paths.clear()
 
 
 class PhoneKeyWindow(Gtk.ApplicationWindow):
