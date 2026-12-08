@@ -118,6 +118,12 @@ class MainActivity : AppCompatActivity() {
         root.addView(pairButton)
         setContentView(root)
 
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 402)
+        }
+
         // Restore the encrypted pairing after an app/process restart.
         SecureStore(this).load()?.let { saved ->
             if (saved.optString("passwordKey").isNotBlank() && saved.optString("deviceId").isNotBlank()) {
