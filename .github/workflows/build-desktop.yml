@@ -2,7 +2,7 @@ name: Build PulseUnlock desktop AppImage
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/pulseunlock-deb-no-cloud]
     paths:
       - 'CMakeLists.txt'
       - 'common/**'
