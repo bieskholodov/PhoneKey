@@ -248,13 +248,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun activateUnlockServer(response: JSONObject) {
         val key = response.optString("passwordKey")
+        val encryptionKey = response.optString("encKey").ifBlank { SecureStore(this).load()?.optString("encKey").orEmpty() }
         val deviceId = response.optString("deviceId")
-        if (key.isBlank() || deviceId.isBlank()) {
+        if (key.isBlank() || encryptionKey.isBlank() || deviceId.isBlank()) {
             status.text = "Нет сохранённых данных сопряжения."
             return
         }
         val serviceIntent = Intent(this, UnlockForegroundService::class.java).apply {
-            putExtra(UnlockForegroundService.EXTRA_KEY, response.optString("encKey"))
+            putExtra(UnlockForegroundService.EXTRA_KEY, encryptionKey)
             putExtra(UnlockForegroundService.EXTRA_PASSWORD_KEY, key)
             putExtra(UnlockForegroundService.EXTRA_DEVICE_ID, deviceId)
             putExtra(UnlockForegroundService.EXTRA_DEVICE_NAME, response.optString("deviceName"))
