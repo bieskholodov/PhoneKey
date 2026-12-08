@@ -231,6 +231,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        isVisible = true
+    }
+
+    override fun onPause() {
+        isVisible = false
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -440,6 +450,7 @@ class MainActivity : AppCompatActivity() {
     data class Endpoint(val host: String, val port: Int)
 
     companion object {
+        @Volatile var isVisible: Boolean = false
         private val PACKET_HEADER = java.lang.Long.parseUnsignedLong("DB065AC7AFDFA4CC", 16)
         private const val PACKET_PAIR_INIT = 0x50
         private const val PACKET_PAIR_RESPONSE = 0x51
