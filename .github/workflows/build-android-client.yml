@@ -56,7 +56,12 @@ jobs:
           fi
           mkdir -p signing
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > signing/release.keystore
-          echo "Checking keystore alias and entry type (no passwords or key material are printed)..."
+          echo "Available aliases in the decoded keystore (no passwords or key material are printed):"
+          if ! keytool -list -keystore signing/release.keystore -storepass "$RELEASE_KEYSTORE_PASSWORD"; then
+            echo "Could not open keystore. Check RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "Checking configured alias and entry type..."
           if KEY_INFO="$(keytool -list -v -keystore signing/release.keystore -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" 2>&1)"; then
             printf "%s\n" "$KEY_INFO" | grep -E "Alias name:|Entry type:|SHA256:" || true
           else
