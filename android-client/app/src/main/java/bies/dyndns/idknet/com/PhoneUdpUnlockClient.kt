@@ -1,0 +1,140 @@
+package bies.dyndns.idknet.com
+
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * PulseUnlock-compatible UDP beacon listener + phone-initiated TCP unlock flow.
+ * Beacon format: {"deviceId": "...", "pcbuIP": "...", "pcbuPort": 1234, "isManual": false}
+ */
+internal class PhoneUdpUnlockClient(
+    private val udpPort: Int,
+    private val passwordKey: String,
+    private val pairedDeviceId: String,
+    private val approve: (String, (Boolean) -> Unit) -> Unit
+) {
+    @Volatile private var running = false
+    private var socket: DatagramSocket? = null
+    private var thread: Thread? = null
+    @Volatile private var lastAttemptAt = 0L
+
+    fun start() {
+        if (running) return
+        socket = DatagramSocket(null).apply {
+            reuseAddress = true
+            bind(InetSocketAddress("0.0.0.0", udpPort))
+            soTimeout = 1000
+        }
+        running = true
+        thread = Thread {
+            val buffer = ByteArray(4096)
+            while (running) {
+                try {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    socket?.receive(packet)
+                    val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
+                    if (beacon.optString("deviceId") != pairedDeviceId) continue
+                    val ip = beacon.optString("pcbuIP")
+                    val port = beacon.optInt("pcbuPort", -1)
+                    if (!ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || port !in 1..65535) continue
+                    val now = System.currentTimeMillis()
+                    if (now - lastAttemptAt < 1500) continue
+                    lastAttemptAt = now
+                    Thread { connectAndUnlock(ip, port) }.apply { isDaemon = true; start() }
+                } catch (_: SocketTimeoutException) {
+                    continue
+                } catch (_: Exception) {
+                    if (!running) break
+                }
+            }
+        }.apply { name = "PhoneKey-udp-beacon"; isDaemon = true; start() }
+    }
+
+    private fun connectAndUnlock(ip: String, port: Int) {
+        try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(InetAddress.getByName(ip), port), 5000)
+                s.soTimeout = 120000
+                val input = DataInputStream(s.getInputStream())
+                val output = DataOutputStream(s.getOutputStream())
+                writePacket(output, PACKET_DEVICE_ID, pairedDeviceId.toByteArray(Charsets.UTF_8))
+                val (id, body) = readPacket(input)
+                if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) return
+                val request = JSONObject(String(body, Charsets.UTF_8))
+                if (request.optString("deviceId") != pairedDeviceId) return
+                val enc = request.optString("encData")
+                if (enc.length !in 2..8192 || enc.length % 2 != 0) return
+                val plain = Crypto.decryptPacket(hexToBytes(enc), passwordKey)
+                val decoded = JSONObject(String(plain, Charsets.UTF_8))
+                val token = decoded.optString("unlockToken")
+                if (token.length < 32) return
+
+                val latch = CountDownLatch(1)
+                val accepted = AtomicBoolean(false)
+                val answered = AtomicBoolean(false)
+                approve(token) { yes ->
+                    if (answered.compareAndSet(false, true)) {
+                        accepted.set(yes)
+                        latch.countDown()
+                    }
+                }
+                if (!latch.await(30, TimeUnit.SECONDS)) return
+
+                val response = if (accepted.get()) {
+                    val payload = JSONObject().put("unlockToken", token).put("passwordKey", passwordKey)
+                        .toString().toByteArray(Charsets.UTF_8)
+                    JSONObject().put("error", "").put("encData", bytesToHex(Crypto.encryptPacket(payload, passwordKey)))
+                } else JSONObject().put("error", "CANCEL").put("encData", "")
+                writePacket(output, PACKET_UNLOCK_RESPONSE, response.toString().toByteArray(Charsets.UTF_8))
+            }
+        } catch (_: Exception) {
+            // Invalid, timed-out, or unauthenticated requests fail closed.
+        }
+    }
+
+    private fun writePacket(out: DataOutputStream, id: Int, body: ByteArray) {
+        require(body.size <= 8192)
+        out.writeLong(PACKET_HEADER)
+        out.writeShort(id)
+        out.writeShort(body.size)
+        out.write(body)
+        out.flush()
+    }
+
+    private fun readPacket(input: DataInputStream): Pair<Int, ByteArray> {
+        require(input.readLong() == PACKET_HEADER)
+        val id = input.readUnsignedShort()
+        val size = input.readUnsignedShort()
+        require(size in 1..8192)
+        return id to ByteArray(size).also { input.readFully(it) }
+    }
+
+    private fun hexToBytes(value: String): ByteArray =
+        ByteArray(value.length / 2) { i -> value.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
+    private fun bytesToHex(value: ByteArray): String =
+        value.joinToString("") { "%02x".format(it) }
+
+    fun stop() {
+        running = false
+        socket?.close()
+        thread?.interrupt()
+    }
+
+    private companion object {
+        val PACKET_HEADER: Long = java.lang.Long.parseUnsignedLong("DB065AC7AFDFA4CC", 16)
+        const val PACKET_DEVICE_ID = 0xB0
+        const val PACKET_UNLOCK_REQUEST = 0xB1
+        const val PACKET_UNLOCK_RESPONSE = 0xB2
+    }
+}
