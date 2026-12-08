@@ -27,6 +27,7 @@ internal class PhoneUdpUnlockClient(
     private var socket: DatagramSocket? = null
     private var thread: Thread? = null
     @Volatile private var lastAttemptAt = 0L
+    private val connectionInProgress = AtomicBoolean(false)
 
     fun start() {
         if (running) return
@@ -49,8 +50,12 @@ internal class PhoneUdpUnlockClient(
                     if (!ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || port !in 1..65535) continue
                     val now = System.currentTimeMillis()
                     if (now - lastAttemptAt < 1500) continue
+                    if (!connectionInProgress.compareAndSet(false, true)) continue
                     lastAttemptAt = now
-                    Thread { connectAndUnlock(ip, port) }.apply { isDaemon = true; start() }
+                    Thread {
+                        try { connectAndUnlock(ip, port) }
+                        finally { connectionInProgress.set(false) }
+                    }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
                 } catch (_: SocketTimeoutException) {
                     continue
                 } catch (_: Exception) {
