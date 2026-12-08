@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
 import androidx.core.app.NotificationCompat
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -19,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
 class UnlockForegroundService : Service() {
     private var server: PhoneUnlockServer? = null
     private var udpClient: PhoneUdpUnlockClient? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
 
     override fun onCreate() {
@@ -54,6 +58,7 @@ class UnlockForegroundService : Service() {
         }
 
         startForeground(NOTIFICATION_ID, serviceNotification())
+        acquireNetworkLocks()
         try {
             server?.stop()
             udpClient?.stop()
@@ -71,6 +76,34 @@ class UnlockForegroundService : Service() {
             return START_NOT_STICKY
         }
         return START_STICKY
+    }
+
+    private fun acquireNetworkLocks() {
+        try {
+            val power = getSystemService(PowerManager::class.java)
+            if (wakeLock == null) {
+                wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneKey:UnlockListener").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+            val wifi = applicationContext.getSystemService(WifiManager::class.java)
+            if (wifiLock == null) {
+                wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PhoneKey:UnlockWifi").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } catch (_: Exception) {
+            // Keep service running even if the OEM restricts wake/Wi-Fi locks.
+        }
+    }
+
+    private fun releaseNetworkLocks() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        wakeLock = null
+        wifiLock = null
     }
 
     private fun serviceNotification(): Notification =
@@ -116,6 +149,7 @@ class UnlockForegroundService : Service() {
     }
 
     private fun stopListener() {
+        releaseNetworkLocks()
         server?.stop()
         server = null
         udpClient?.stop()
