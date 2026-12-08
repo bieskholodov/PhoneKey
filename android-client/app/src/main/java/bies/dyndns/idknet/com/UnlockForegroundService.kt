@@ -133,7 +133,7 @@ class UnlockForegroundService : Service() {
     }
 
     private fun serviceNotification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("PhoneKey")
             .setContentText("Защищённая служба работает")
