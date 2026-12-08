@@ -121,14 +121,34 @@ class MainActivity : AppCompatActivity() {
         root.addView(heading)
         root.addView(status)
         approveButton = Button(this).apply {
-            text = "Подтвердить разблокировку"
-            visibility = android.view.View.GONE
+            text = "Запросить / подтвердить разблокировку"
+            visibility = android.view.View.VISIBLE
             setOnClickListener {
                 val requestId = pendingApprovalId
-                if (requestId == null) {
-                    status.text = "Нет ожидающего запроса на разблокировку."
-                } else {
+                if (requestId != null) {
                     authenticateApproval(requestId, pendingDeviceName)
+                } else {
+                    val saved = SecureStore(this@MainActivity).load()
+                    if (saved == null) {
+                        status.text = "Нет сохранённого сопряжения. Сначала сопряги PhoneKey с Debian."
+                    } else {
+                        val host = saved.optString("host")
+                        val port = saved.optInt("unlockServerPort", 0)
+                        if (host.isBlank() || port !in 1..65535) {
+                            status.text = "В сохранённом сопряжении нет адреса или TCP-порта PulseUnlock."
+                        } else {
+                            status.text = "Отправляю ручной запрос к " + host + ":" + port
+                            val manual = Intent(this@MainActivity, UnlockForegroundService::class.java)
+                            manual.action = UnlockForegroundService.ACTION_MANUAL_UNLOCK
+                            manual.putExtra(UnlockForegroundService.EXTRA_MANUAL_HOST, host)
+                            manual.putExtra(UnlockForegroundService.EXTRA_MANUAL_PORT, port)
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(manual) else startService(manual)
+                            } catch (e: Exception) {
+                                status.text = "Не удалось отправить запрос: " + (e.message ?: "ошибка")
+                            }
+                        }
+                    }
                 }
             }
         }
