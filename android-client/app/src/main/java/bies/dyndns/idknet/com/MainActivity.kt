@@ -3,6 +3,8 @@ package bies.dyndns.idknet.com
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -161,6 +163,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(deleteButton)
+
+        val diagnosticsButton = Button(this).apply {
+            text = "Диагностика подключения"
+            setOnClickListener {
+                val report = PhoneKeyDiagnostics.read(this@MainActivity).ifBlank { "Записей пока нет. Запусти службу или попробуй подключиться." }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Диагностика PhoneKey")
+                    .setMessage(report)
+                    .setPositiveButton("Копировать") { _, _ ->
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("PhoneKey diagnostics", report))
+                        status.text = "Диагностика скопирована. Можно вставить её в чат."
+                    }
+                    .setNeutralButton("Очистить") { _, _ ->
+                        getSharedPreferences("phonekey-diagnostics", MODE_PRIVATE).edit().clear().apply()
+                        status.text = "Журнал диагностики очищен."
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }
+        root.addView(diagnosticsButton)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
