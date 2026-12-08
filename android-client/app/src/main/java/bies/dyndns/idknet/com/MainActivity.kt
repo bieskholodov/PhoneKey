@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
                         if (host.isBlank() || port !in 1..65535) {
                             status.text = "В сохранённом сопряжении нет адреса или TCP-порта PulseUnlock."
                         } else {
-                            status.text = "Отправляю ручной запрос к " + host + ":" + port
+                            status.text = "Порты: телефон UDP 39772; Debian TCP " + port + ". Отправляю запрос к " + host + ":" + port
                             val manual = Intent(this@MainActivity, UnlockForegroundService::class.java)
                             manual.action = UnlockForegroundService.ACTION_MANUAL_UNLOCK
                             manual.putExtra(UnlockForegroundService.EXTRA_MANUAL_HOST, host)
