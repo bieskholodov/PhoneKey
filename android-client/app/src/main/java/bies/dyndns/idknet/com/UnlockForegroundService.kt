@@ -80,23 +80,11 @@ class UnlockForegroundService : Service() {
             val requestApproval: (String, (Boolean) -> Unit) -> Unit = { _, answer ->
                 val requestId = UUID.randomUUID().toString()
                 pending[requestId] = answer
-                PhoneKeyDiagnostics.log(this, "Approval requested; activityVisible=" + MainActivity.isVisible)
-                if (MainActivity.isVisible) {
-                    val open = Intent(this, MainActivity::class.java).apply {
-                        action = ACTION_APPROVE
-                        putExtra(EXTRA_REQUEST_ID, requestId)
-                        putExtra(EXTRA_DEVICE_NAME, deviceName)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    }
-                    try {
-                        startActivity(open)
-                    } catch (e: Exception) {
-                        PhoneKeyDiagnostics.log(this, "Could not open approval screen: " + e.javaClass.simpleName + "; showing notification")
-                        showApprovalNotification(requestId, deviceName)
-                    }
-                } else {
-                    showApprovalNotification(requestId, deviceName)
-                }
+                PhoneKeyDiagnostics.log(this, "Approval requested; posting notification; activityVisible=" + MainActivity.isVisible)
+                // Always post a visible approval notification. Do not depend on
+                // starting an Activity from the background or on the app being
+                // visible: Android/OEM background-launch restrictions can block it.
+                showApprovalNotification(requestId, deviceName)
             }
             server = PhoneUnlockServer(PORT, encryptionKey, passwordKey, deviceId, requestApproval).also { it.start() }
             PhoneKeyDiagnostics.log(this, "Direct TCP listener started on $PORT")
