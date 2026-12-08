@@ -27,8 +27,44 @@ jobs:
           test -s pkg/build/PulseUnlock-x64.AppImage
           file pkg/build/PulseUnlock-x64.AppImage
           sha256sum pkg/build/PulseUnlock-x64.AppImage
+      - name: Package Debian DEB
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -oP '^project\\(pcbu_desktop_all VERSION \\K[0-9.]+' CMakeLists.txt)"
+          ROOT="$PWD/pkg/build/deb-root"
+          mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/pulseunlock" "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/256x256/apps"
+          install -m 0755 pkg/build/PulseUnlock-x64.AppImage "$ROOT/opt/pulseunlock/PulseUnlock.AppImage"
+          install -m 0644 desktop/res/icons/icon.png "$ROOT/usr/share/icons/hicolor/256x256/apps/PulseUnlock.png"
+          cat > "$ROOT/DEBIAN/control" <<EOF
+          Package: pulseunlock
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Depends: libfuse2 | libfuse2t64
+          Maintainer: PhoneKey community build
+          Description: PulseUnlock desktop application
+           Unlock this Debian computer using a paired phone. Cloud pairing is hidden in this build;
+           local UDP, TCP, Bluetooth and manual pairing remain available.
+          EOF
+          cat > "$ROOT/usr/share/applications/pulseunlock.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=PulseUnlock
+          Comment=Unlock this computer using your phone
+          Exec=/opt/pulseunlock/PulseUnlock.AppImage
+          Icon=PulseUnlock
+          Terminal=false
+          Categories=Utility;Security;
+          StartupNotify=true
+          EOF
+          chmod 0755 "$ROOT/DEBIAN"
+          dpkg-deb --build --root-owner-group "$ROOT" pkg/build/PulseUnlock-x64.deb
+          dpkg-deb --info pkg/build/PulseUnlock-x64.deb
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseUnlock-x64-AppImage
-          path: pkg/build/PulseUnlock-x64.AppImage
+          name: PulseUnlock-x64-DEB-and-AppImage
+          path: |
+            pkg/build/PulseUnlock-x64.deb
+            pkg/build/PulseUnlock-x64.AppImage
           if-no-files-found: error
