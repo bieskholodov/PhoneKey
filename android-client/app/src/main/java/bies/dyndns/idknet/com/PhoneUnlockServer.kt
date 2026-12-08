@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class PhoneUnlockServer(
     private val port: Int,
+    private val encryptionKey: String,
     private val passwordKey: String,
     private val pairedDeviceId: String,
     private val approve: (String, (Boolean) -> Unit) -> Unit
@@ -75,7 +76,7 @@ internal class PhoneUnlockServer(
                 ) return
 
                 val decoded = JSONObject(
-                    String(Crypto.decryptPacket(hexToBytes(request.getString("encData")), passwordKey), Charsets.UTF_8)
+                    String(Crypto.decryptPacket(hexToBytes(request.getString("encData")), encryptionKey), Charsets.UTF_8)
                 )
                 val token = decoded.optString("unlockToken")
                 if (token.length < 32) return
@@ -98,7 +99,7 @@ internal class PhoneUnlockServer(
                         .toString().toByteArray(Charsets.UTF_8)
                     JSONObject()
                         .put("error", "")
-                        .put("encData", bytesToHex(Crypto.encryptPacket(plain, passwordKey)))
+                        .put("encData", bytesToHex(Crypto.encryptPacket(plain, encryptionKey)))
                 } else {
                     JSONObject().put("error", "CANCEL").put("encData", "")
                 }
