@@ -19,9 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class PhoneUdpUnlockClient(
     private val udpPort: Int,
-    private val encryptionKey: String,
-    private val passwordKey: String,
-    private val pairedDeviceId: String,
+    private val pairings: List<JSONObject>,
     private val approve: (String, (Boolean) -> Unit) -> Unit,
     private val appContext: android.content.Context
 ) {
@@ -52,11 +50,12 @@ internal class PhoneUdpUnlockClient(
                             val packet = DatagramPacket(buffer, buffer.size)
                             activeSocket.receive(packet)
                             val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
-                            if (beacon.optString("deviceId") != pairedDeviceId) {
-                                PhoneKeyDiagnostics.log(appContext, "Ignored UDP beacon: device ID does not match saved pairing")
+                            val pairing = pairings.firstOrNull { it.optString("deviceId") == beacon.optString("deviceId") }
+                            if (pairing == null) {
+                                PhoneKeyDiagnostics.log(appContext, "Ignored UDP beacon: device ID is not in paired computers list")
                                 continue
                             }
-                            PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
+                            PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received for " + pairing.optString("deviceName"))
                             val ip = beacon.optString("pcbuIP")
                             val port = beacon.optInt("pcbuPort", -1)
                             PhoneKeyDiagnostics.log(appContext, "Beacon from " + packet.address.hostAddress + ":" + packet.port + "; advertises desktop TCP " + ip + ":" + port + "; manual=" + beacon.optBoolean("isManual", false))
@@ -69,7 +68,7 @@ internal class PhoneUdpUnlockClient(
                             if (!connectionInProgress.compareAndSet(false, true)) continue
                             lastAttemptAt = now
                             Thread {
-                                try { connectAndUnlock(ip, port) }
+                                try { connectAndUnlock(ip, port, pairing) }
                                 finally { connectionInProgress.set(false) }
                             }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
                         } catch (_: SocketTimeoutException) {
@@ -106,12 +105,17 @@ internal class PhoneUdpUnlockClient(
             return
         }
         Thread {
-            try { connectAndUnlock(ip, port) }
+            val pairing = pairings.firstOrNull()
+            if (pairing != null) connectAndUnlock(ip, port, pairing)
             finally { connectionInProgress.set(false) }
         }.apply { name = "PhoneKey-manual-unlock"; isDaemon = true; start() }
     }
 
-    private fun connectAndUnlock(ip: String, port: Int) {
+    private fun connectAndUnlock(ip: String, port: Int, pairing: JSONObject) {
+        val encryptionKey = pairing.optString("encKey")
+        val passwordKey = pairing.optString("passwordKey")
+        val pairedDeviceId = pairing.optString("deviceId")
+        if (encryptionKey.isBlank() || passwordKey.isBlank() || pairedDeviceId.isBlank()) return
         PhoneKeyDiagnostics.log(appContext, "UDP beacon accepted; TCP $ip:$port")
         try {
             Socket().use { s ->
