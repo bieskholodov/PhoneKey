@@ -1,0 +1,104 @@
+name: Build PhoneKey Android
+on:
+  push:
+    branches: [main, feature/android-pulseunlock-client]
+    paths:
+      - 'android-client/**'
+      - '.github/workflows/build-android-client.yml'
+  pull_request:
+    paths:
+      - 'android-client/**'
+      - '.github/workflows/build-android-client.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build Android APKs with retry for Maven rate limits
+        working-directory: android-client
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --no-parallel --max-workers=2 assembleDebug assembleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Gradle build failed (possibly Maven HTTP 429); retrying in ${delay}s (attempt $((attempt + 1))/3)"
+              sleep "$delay"
+            fi
+          done
+          echo "Gradle build failed after 3 attempts."
+          exit 1
+      - name: Sign release APK when signing secrets are configured
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${RELEASE_KEYSTORE_BASE64}" || -z "${RELEASE_KEYSTORE_PASSWORD}" || -z "${RELEASE_KEY_ALIAS}" || -z "${RELEASE_KEY_PASSWORD}" ]]; then
+            echo "Release signing secrets are not configured; leaving release APK unsigned."
+            exit 0
+          fi
+          mkdir -p signing
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > signing/release.keystore
+          echo "Available aliases in the decoded keystore (no passwords or key material are printed):"
+          if ! keytool -list -keystore signing/release.keystore -storepass "$RELEASE_KEYSTORE_PASSWORD"; then
+            echo "Could not open keystore. Check RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "Checking configured alias and entry type..."
+          if KEY_INFO="$(keytool -list -v -keystore signing/release.keystore -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" 2>&1)"; then
+            printf "%s\n" "$KEY_INFO" | grep -E "Alias name:|Entry type:|SHA256:" || true
+          else
+            echo "Keystore inspection failed. Safe diagnostic follows:"
+            printf "%s\n" "$KEY_INFO"
+            exit 1
+          fi
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/zipalign"
+          RELEASE_DIR="android-client/app/build/outputs/apk/release"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RELEASE_DIR/app-release-unsigned.apk" "$RUNNER_TEMP/app-release-aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks signing/release.keystore \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass "pass:$RELEASE_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+            --out "$RELEASE_DIR/phonekey-android-release.apk" \
+            "$RUNNER_TEMP/app-release-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$RELEASE_DIR/phonekey-android-release.apk"
+          rm -rf signing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonekey-android-debug
+          path: android-client/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload signed release APK
+        if: ${{ hashFiles('android-client/app/build/outputs/apk/release/phonekey-android-release.apk') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonekey-android-release-signed
+          path: android-client/app/build/outputs/apk/release/phonekey-android-release.apk
+          if-no-files-found: error
+      - name: Upload unsigned release APK for diagnostics only
+        if: ${{ hashFiles('android-client/app/build/outputs/apk/release/app-release-unsigned.apk') != '' && hashFiles('android-client/app/build/outputs/apk/release/phonekey-android-release.apk') == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonekey-android-release-unsigned-DO-NOT-INSTALL
+          path: android-client/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error

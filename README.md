@@ -7,6 +7,19 @@ This repository holds the desktop app. The phone app is available on the App Sto
 <a href="https://apps.apple.com/app/id6816902850" target="_blank"><img alt="Download on the App Store" src=".github/badges/app-store.svg" width="150" height="50"></a>
 <a href="https://play.google.com/store/apps/details?id=com.meisapps.pcbiounlock" target="_blank"><img alt="Get it on Google Play" src=".github/badges/google-play.svg" width="169" height="50"></a>
 
+## PhoneKey Android client (experimental)
+
+The in-development Android client lives in `android-client/`. It includes QR scanning, encrypted pairing storage, a foreground listener, notification-based approval, and a UDP beacon/TCP unlock path intended to interoperate with the desktop protocol.
+
+**This client is not yet a verified drop-in replacement for the official mobile app.** CI compilation and real-device end-to-end testing are required before relying on it for login. Keep password authentication enabled on Linux. Android OEM battery management may also need to be disabled for PhoneKey to remain active in the background.
+
+Current local-network ports advertised by the Android client:
+- TCP unlock listener: `39771` (manual/direct path, experimental)
+- UDP beacon listener: `39772`
+- Manual UDP port advertised during pairing: `39773`
+
+The desktop's configurable unlock-server port is supplied by the UDP beacon; it is not assumed to be `43296`. Confirm matching desktop settings/firewall rules during integration testing.
+
 ## Features
 
 - Unlock your PC or Mac with your phone, on iPhone and Android
