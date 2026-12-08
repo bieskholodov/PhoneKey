@@ -77,36 +77,132 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "PhoneKey"
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val bg = android.graphics.Color.rgb(5, 12, 27)
+        val panel = android.graphics.Color.rgb(17, 29, 50)
+        val blue = android.graphics.Color.rgb(0, 153, 255)
+        val cyan = android.graphics.Color.rgb(40, 211, 255)
+        val white = android.graphics.Color.rgb(239, 246, 255)
+        val muted = android.graphics.Color.rgb(157, 183, 216)
+        fun rounded(fill: Int, stroke: Int = android.graphics.Color.TRANSPARENT, radius: Int = 22): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(fill)
+                cornerRadius = dp(radius).toFloat()
+                if (stroke != android.graphics.Color.TRANSPARENT) setStroke(dp(1), stroke)
+            }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 16, 20, 16)
-            setBackgroundColor(android.graphics.Color.rgb(16, 19, 27))
+            setPadding(dp(20), dp(14), dp(20), dp(22))
+            setBackgroundColor(bg)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        val brandMark = TextView(this).apply {
+            text = "⬡"
+            textSize = 39f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(cyan)
+            setShadowLayer(dp(12).toFloat(), 0f, 0f, blue)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(52))
         }
         val heading = TextView(this).apply {
             text = "PhoneKey"
-            textSize = 28f
-            setTextColor(android.graphics.Color.WHITE)
+            textSize = 25f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(white)
+            setPadding(dp(8), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val overflow = TextView(this).apply {
+            text = "⋮"
+            textSize = 30f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(white)
+            background = rounded(panel, android.graphics.Color.rgb(43, 68, 105), 18)
+            contentDescription = "Меню"
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener { anchor ->
+                val popup = android.widget.PopupMenu(this@MainActivity, anchor)
+                popup.menu.add("Диагностика подключения").setOnMenuItemClickListener {
+                    diagnosticsButton.performClick(); true
+                }
+                popup.menu.add("Настройки").setOnMenuItemClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle("Настройки PhoneKey")
+                        .setMessage("Запрос разблокировки подтверждается биометрией или кодом блокировки телефона. Сопряжение хранится в защищённом хранилище Android.")
+                        .setPositiveButton("ОК", null).show()
+                    true
+                }
+                popup.menu.add("Удалить сопряжение").setOnMenuItemClickListener {
+                    deletePairingButton.performClick(); true
+                }
+                popup.menu.add("О приложении").setOnMenuItemClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle("PhoneKey")
+                        .setMessage("Защищённое подтверждение разблокировки компьютера Debian с помощью телефона.")
+                        .setPositiveButton("ОК", null).show()
+                    true
+                }
+                popup.show()
+            }
+        }
+        header.addView(brandMark)
+        header.addView(heading)
+        header.addView(overflow)
+
         status = TextView(this).apply {
-            text = "Сопряжение с Debian · Наведи камеру на QR-код"
-            textSize = 15f
-            setTextColor(android.graphics.Color.LTGRAY)
-            setPadding(0, 10, 0, 12)
+            text = "●  Подготавливаю защищённое подключение…"
+            textSize = 14f
+            setTextColor(muted)
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = rounded(panel, android.graphics.Color.rgb(42, 66, 103), 20)
         }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(12), dp(22), dp(12), dp(18))
+        }
+        val heroIcon = TextView(this).apply {
+            text = "▱"
+            textSize = 78f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(cyan)
+            setShadowLayer(dp(18).toFloat(), 0f, 0f, blue)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150))
+        }
+        val heroTitle = TextView(this).apply {
+            text = "Ваш компьютер.\nПод вашим контролем."
+            textSize = 20f
+            gravity = android.view.Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(white)
+        }
+        val heroSubtitle = TextView(this).apply {
+            text = "Подтверждайте вход безопасно с телефона"
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(muted)
+            setPadding(0, dp(7), 0, 0)
+        }
+        hero.addView(heroIcon)
+        hero.addView(heroTitle)
+        hero.addView(heroSubtitle)
+
         preview = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
         val scannerFrame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (320 * resources.displayMetrics.density).toInt()).apply {
-                bottomMargin = (12 * resources.displayMetrics.density).toInt()
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)).apply {
+                bottomMargin = dp(12)
             }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.rgb(8, 17, 34))
-                cornerRadius = 24 * resources.displayMetrics.density
-                setStroke((1.5f * resources.displayMetrics.density).toInt(), android.graphics.Color.rgb(35, 145, 255))
-            }
+            background = rounded(android.graphics.Color.rgb(8, 17, 34), cyan, 24)
             clipToOutline = true
             addView(preview)
             addView(object : View(this@MainActivity) {
@@ -121,12 +217,11 @@ class MainActivity : AppCompatActivity() {
                     super.onDraw(canvas)
                     val w = width.toFloat()
                     val h = height.toFloat()
-                    val size = minOf(w * 0.68f, h * 0.66f)
+                    val size = minOf(w * 0.62f, h * 0.72f)
                     val left = (w - size) / 2
                     val top = (h - size) / 2
                     val corner = size * 0.18f
                     val len = size * 0.22f
-                    // Four bright corner guides keep the scan target clear without obscuring the QR code.
                     for (x in listOf(left, left + size)) {
                         for (y in listOf(top, top + size)) {
                             val sx = if (x == left) 1f else -1f
@@ -139,23 +234,25 @@ class MainActivity : AppCompatActivity() {
             })
             addView(TextView(this@MainActivity).apply {
                 text = "НАВЕДИТЕ КАМЕРУ НА QR-КОД"
-                textSize = 11f
+                textSize = 10f
                 letterSpacing = 0.08f
                 gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(white)
                 setShadowLayer(8f, 0f, 1f, android.graphics.Color.BLACK)
-                setPadding(12, 8, 12, 8)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM)
             })
         }
         codeInput = EditText(this).apply {
-            hint = "Или вставь код сопряжения"
+            hint = "Код сопряжения (если не используешь QR)"
             setSingleLine(true)
-            setTextColor(android.graphics.Color.WHITE)
-            setHintTextColor(android.graphics.Color.GRAY)
+            setTextColor(white)
+            setHintTextColor(muted)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(panel, android.graphics.Color.rgb(43, 68, 105), 16)
         }
         pairButton = Button(this).apply {
-            text = "Сопрячь с Debian"
+            text = "Добавить компьютер"
             isEnabled = true
             setOnClickListener {
                 val p = payload ?: parsePayload(codeInput.text.toString())
@@ -167,10 +264,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(heading)
+        root.addView(header)
         root.addView(status)
+        root.addView(hero)
         approveButton = Button(this).apply {
-            text = "Запросить / подтвердить разблокировку"
+            text = "Разблокировать компьютер"
             visibility = android.view.View.VISIBLE
             setOnClickListener {
                 val requestId = pendingApprovalId
@@ -201,10 +299,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(approveButton)
+        approveButton.background = rounded(blue, cyan, 26)
+        approveButton.setTextColor(android.graphics.Color.WHITE)
+        approveButton.textSize = 16f
+        approveButton.isAllCaps = false
+        approveButton.minimumHeight = dp(58)
+        approveButton.setPadding(dp(12), dp(10), dp(12), dp(10))
+        root.addView(approveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply { bottomMargin = dp(12) })
+        val addComputerLabel = TextView(this).apply {
+            text = "СОПРЯЖЕНИЕ НОВОГО КОМПЬЮТЕРА"
+            textSize = 11f
+            letterSpacing = 0.07f
+            setTextColor(muted)
+            setPadding(dp(2), dp(10), 0, dp(8))
+        }
+        root.addView(addComputerLabel)
         root.addView(scannerFrame)
         root.addView(codeInput)
-        root.addView(pairButton)
+        pairButton.background = rounded(panel, android.graphics.Color.rgb(43, 68, 105), 20)
+        pairButton.setTextColor(white)
+        pairButton.isAllCaps = false
+        root.addView(pairButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
         deletePairingButton = Button(this).apply {
             text = "Удалить сохранённое сопряжение"
             setOnClickListener {
