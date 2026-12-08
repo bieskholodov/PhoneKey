@@ -12,6 +12,8 @@
     <application
         android:allowBackup="false"
         android:label="PhoneKey"
+        android:icon="@drawable/ic_phonekey"
+        android:roundIcon="@drawable/ic_phonekey"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <service
