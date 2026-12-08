@@ -60,6 +60,25 @@ jobs:
           Categories=Utility;Security;
           StartupNotify=true
           EOF
+          cat > "$ROOT/DEBIAN/postinst" <<'POSTINST'
+          #!/bin/sh
+          set -eu
+          DESKTOP_FILE=/usr/share/applications/pulseunlock.desktop
+          # Add a launcher to existing users' desktop folders when those folders exist.
+          for home in /home/*; do
+            [ -d "$home" ] || continue
+            user=$(stat -c '%U' "$home")
+            [ -n "$user" ] || continue
+            uid=$(id -u "$user" 2>/dev/null || echo 0)
+            [ "$uid" -ge 1000 ] 2>/dev/null || continue
+            desktop=$(su -s /bin/sh "$user" -c 'xdg-user-dir DESKTOP 2>/dev/null' 2>/dev/null || true)
+            [ -n "$desktop" ] || desktop="$home/Desktop"
+            [ -d "$desktop" ] || continue
+            install -m 0755 -o "$user" -g "$(id -gn "$user")" "$DESKTOP_FILE" "$desktop/PulseUnlock.desktop"
+          done
+          exit 0
+          POSTINST
+          chmod 0755 "$ROOT/DEBIAN/postinst"
           chmod 0755 "$ROOT/DEBIAN"
           dpkg-deb --build --root-owner-group "$ROOT" pkg/build/PulseUnlock-x64.deb
           dpkg-deb --info pkg/build/PulseUnlock-x64.deb
