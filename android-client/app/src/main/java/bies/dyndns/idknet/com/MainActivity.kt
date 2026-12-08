@@ -372,19 +372,19 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Удалить сопряжение?")
-                    .setMessage("PhoneKey удалит сохранённые ключи с этого телефона и остановит фоновое подключение. Чтобы полностью очистить старую пару, также удали телефон в списке устройств PulseUnlock на Debian.")
+                    .setMessage("Будет удалено только активное сопряжение. Остальные сохранённые компьютеры останутся в списке.")
                     .setNegativeButton("Отмена", null)
                     .setPositiveButton("Удалить") { _, _ ->
                         val stop = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
                             action = UnlockForegroundService.ACTION_STOP
                         }
                         try { startService(stop) } catch (_: Exception) {}
-                        SecureStore(this@MainActivity).clear()
+                        val hasOthers = SecureStore(this@MainActivity).removeActive()
                         payload = null
                         codeInput.setText("")
-                        pairButton.isEnabled = false
+                        pairButton.isEnabled = true
                         scanning = true
-                        status.text = "Сопряжение удалено с телефона. Удали старое устройство в PulseUnlock на Debian и создай новое сопряжение."
+                        status.text = if (hasOthers) "Активное сопряжение удалено. Выбери другой компьютер в меню ⋮." else "Сопряжение удалено. Добавь компьютер через QR-код."
                     }
                     .show()
             }
@@ -810,10 +810,12 @@ internal class SecureStore(private val activity: android.content.Context) {
         return String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
     }
 
-    fun load(): JSONObject? = try {
-        val encoded = prefs.getString("paired_device", null) ?: return null
-        JSONObject(decrypt(encoded))
-    } catch (_: Exception) { null }
+    fun load(): JSONObject? {
+        return try {
+            val encoded = prefs.getString("paired_device", null) ?: return null
+            JSONObject(decrypt(encoded))
+        } catch (_: Exception) { null }
+    }
 
     /** Loads the device collection and migrates the legacy single-device record without deleting it. */
     fun loadAll(): MutableList<JSONObject> {
