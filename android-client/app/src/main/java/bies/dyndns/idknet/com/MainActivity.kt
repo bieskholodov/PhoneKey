@@ -254,7 +254,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val serviceIntent = Intent(this, UnlockForegroundService::class.java).apply {
-            putExtra(UnlockForegroundService.EXTRA_KEY, key)
+            putExtra(UnlockForegroundService.EXTRA_KEY, response.optString("encKey"))
+            putExtra(UnlockForegroundService.EXTRA_PASSWORD_KEY, key)
             putExtra(UnlockForegroundService.EXTRA_DEVICE_ID, deviceId)
             putExtra(UnlockForegroundService.EXTRA_DEVICE_NAME, response.optString("deviceName"))
         }
