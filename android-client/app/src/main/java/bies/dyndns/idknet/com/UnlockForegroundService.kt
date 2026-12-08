@@ -61,7 +61,9 @@ class UnlockForegroundService : Service() {
             }
         }
 
-        val saved = if (intent == null) SecureStore(this).load() else null
+        val store = SecureStore(this)
+        val saved = store.load()
+        val pairings = store.loadAll()
         val encryptionKey = intent?.getStringExtra(EXTRA_KEY) ?: saved?.optString("encKey").orEmpty()
         val passwordKey = intent?.getStringExtra(EXTRA_PASSWORD_KEY) ?: saved?.optString("passwordKey").orEmpty()
         val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID) ?: saved?.optString("deviceId").orEmpty()
@@ -71,7 +73,7 @@ class UnlockForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        PhoneKeyDiagnostics.log(this, "Starting listener for paired device")
+        PhoneKeyDiagnostics.log(this, "Starting listener; saved paired computers=" + pairings.size)
         startForeground(NOTIFICATION_ID, serviceNotification())
         acquireNetworkLocks()
         try {
@@ -88,7 +90,7 @@ class UnlockForegroundService : Service() {
             }
             server = PhoneUnlockServer(PORT, encryptionKey, passwordKey, deviceId, requestApproval).also { it.start() }
             PhoneKeyDiagnostics.log(this, "Direct TCP listener started on $PORT")
-            udpClient = PhoneUdpUnlockClient(UDP_PORT, encryptionKey, passwordKey, deviceId, requestApproval, applicationContext).also { it.start() }
+            udpClient = PhoneUdpUnlockClient(UDP_PORT, pairings, requestApproval, applicationContext).also { it.start() }
             val savedPairing = SecureStore(this).load()
             PhoneKeyDiagnostics.log(this, "Port map: phone TCP=$PORT (legacy/direct), phone UDP=$UDP_PORT, phone manual UDP=39773, desktop TCP=" + (savedPairing?.optInt("unlockServerPort", 0) ?: 0) + "; pairingMethod=" + (savedPairing?.optString("pairingMethod").orEmpty()))
             PhoneKeyDiagnostics.log(this, "UDP beacon listener started on $UDP_PORT; desktop must broadcast to this phone UDP port")
