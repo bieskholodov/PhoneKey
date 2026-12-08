@@ -21,7 +21,8 @@ internal class PhoneUdpUnlockClient(
     private val udpPort: Int,
     private val passwordKey: String,
     private val pairedDeviceId: String,
-    private val approve: (String, (Boolean) -> Unit) -> Unit
+    private val approve: (String, (Boolean) -> Unit) -> Unit,
+    private val appContext: android.content.Context
 ) {
     @Volatile private var running = false
     private var socket: DatagramSocket? = null
@@ -45,6 +46,7 @@ internal class PhoneUdpUnlockClient(
                     socket?.receive(packet)
                     val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
                     if (beacon.optString("deviceId") != pairedDeviceId) continue
+                    PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
                     val ip = beacon.optString("pcbuIP")
                     val port = beacon.optInt("pcbuPort", -1)
                     if (!ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || port !in 1..65535) continue
@@ -58,7 +60,8 @@ internal class PhoneUdpUnlockClient(
                     }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
                 } catch (_: SocketTimeoutException) {
                     continue
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (running) PhoneKeyDiagnostics.log(appContext, "UDP listener error: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
                     if (!running) break
                 }
             }
@@ -66,15 +69,17 @@ internal class PhoneUdpUnlockClient(
     }
 
     private fun connectAndUnlock(ip: String, port: Int) {
+        PhoneKeyDiagnostics.log(appContext, "UDP beacon accepted; TCP $ip:$port")
         try {
             Socket().use { s ->
                 s.connect(InetSocketAddress(InetAddress.getByName(ip), port), 5000)
                 s.soTimeout = 120000
                 val input = DataInputStream(s.getInputStream())
                 val output = DataOutputStream(s.getOutputStream())
+                PhoneKeyDiagnostics.log(appContext, "TCP connected; sending device ID")
                 writePacket(output, PACKET_DEVICE_ID, pairedDeviceId.toByteArray(Charsets.UTF_8))
                 val (id, body) = readPacket(input)
-                if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) return
+                if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) { PhoneKeyDiagnostics.log(appContext, "Unexpected packet id=$id or empty request"); return }
                 val request = JSONObject(String(body, Charsets.UTF_8))
                 if (request.optString("deviceId") != pairedDeviceId) return
                 val enc = request.optString("encData")
@@ -87,13 +92,14 @@ internal class PhoneUdpUnlockClient(
                 val latch = CountDownLatch(1)
                 val accepted = AtomicBoolean(false)
                 val answered = AtomicBoolean(false)
+                PhoneKeyDiagnostics.log(appContext, "Unlock request received; waiting for user approval")
                 approve(token) { yes ->
                     if (answered.compareAndSet(false, true)) {
                         accepted.set(yes)
                         latch.countDown()
                     }
                 }
-                if (!latch.await(30, TimeUnit.SECONDS)) return
+                if (!latch.await(30, TimeUnit.SECONDS)) { PhoneKeyDiagnostics.log(appContext, "Approval timed out after 30 seconds"); return }
 
                 val response = if (accepted.get()) {
                     val payload = JSONObject().put("unlockToken", token).put("passwordKey", passwordKey)
@@ -101,9 +107,10 @@ internal class PhoneUdpUnlockClient(
                     JSONObject().put("error", "").put("encData", bytesToHex(Crypto.encryptPacket(payload, passwordKey)))
                 } else JSONObject().put("error", "CANCEL").put("encData", "")
                 writePacket(output, PACKET_UNLOCK_RESPONSE, response.toString().toByteArray(Charsets.UTF_8))
+                PhoneKeyDiagnostics.log(appContext, if (accepted.get()) "Unlock response approved and sent" else "Unlock response cancelled and sent")
             }
-        } catch (_: Exception) {
-            // Invalid, timed-out, or unauthenticated requests fail closed.
+        } catch (e: Exception) {
+            PhoneKeyDiagnostics.log(appContext, "Unlock connection failed: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
         }
     }
 
