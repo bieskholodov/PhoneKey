@@ -135,8 +135,10 @@ class UnlockForegroundService : Service() {
     private fun serviceNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("PhoneKey активен")
-            .setContentText("Ожидание запроса от сопряжённого компьютера")
+            .setContentTitle("PhoneKey")
+            .setContentText("Защищённая служба работает")
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
@@ -152,7 +154,7 @@ class UnlockForegroundService : Service() {
             this, requestId.hashCode(), open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(this, APPROVAL_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Запрос разблокировки")
             .setContentText("Нажми, чтобы проверить запрос от ${deviceName.ifBlank { "сопряжённого компьютера" }}")
@@ -166,11 +168,14 @@ class UnlockForegroundService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "PhoneKey", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Статус службы и запросы подтверждения разблокировки"
-                }
-            )
+            getSystemService(NotificationManager::class.java).apply {
+                createNotificationChannel(NotificationChannel(SERVICE_CHANNEL_ID, "PhoneKey — служба", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Тихий статус фоновой службы PhoneKey"
+                })
+                createNotificationChannel(NotificationChannel(APPROVAL_CHANNEL_ID, "Подтверждение входа", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Запросы разблокировки, требующие подтверждения отпечатком или кодом телефона"
+                })
+            }
         }
     }
 
@@ -205,7 +210,8 @@ class UnlockForegroundService : Service() {
         const val EXTRA_DEVICE_NAME = "unlock_device_name"
         const val EXTRA_REQUEST_ID = "unlock_request_id"
         const val EXTRA_ACCEPTED = "unlock_accepted"
-        private const val CHANNEL_ID = "phonekey_unlock"
+        private const val SERVICE_CHANNEL_ID = "phonekey_service_status"
+        private const val APPROVAL_CHANNEL_ID = "phonekey_unlock_approval"
         private const val NOTIFICATION_ID = 39771
         private const val PORT = 39771
         private const val UDP_PORT = 39772
