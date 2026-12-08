@@ -41,14 +41,51 @@ jobs:
           done
           echo "Gradle build failed after 3 attempts."
           exit 1
+      - name: Sign release APK when signing secrets are configured
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${RELEASE_KEYSTORE_BASE64}" || -z "${RELEASE_KEYSTORE_PASSWORD}" || -z "${RELEASE_KEY_ALIAS}" || -z "${RELEASE_KEY_PASSWORD}" ]]; then
+            echo "Release signing secrets are not configured; leaving release APK unsigned."
+            exit 0
+          fi
+          mkdir -p signing
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > signing/release.keystore
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/zipalign"
+          RELEASE_DIR="android-client/app/build/outputs/apk/release"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RELEASE_DIR/app-release-unsigned.apk" "$RUNNER_TEMP/app-release-aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks signing/release.keystore \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass "pass:$RELEASE_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+            --out "$RELEASE_DIR/phonekey-android-release.apk" \
+            "$RUNNER_TEMP/app-release-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$RELEASE_DIR/phonekey-android-release.apk"
+          rm -rf signing
       - uses: actions/upload-artifact@v4
         with:
           name: phonekey-android-debug
           path: android-client/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload signed release APK
+        if: ${{ hashFiles('android-client/app/build/outputs/apk/release/phonekey-android-release.apk') != '' }}
+        uses: actions/upload-artifact@v4
         with:
-          name: phonekey-android-release-unsigned
+          name: phonekey-android-release-signed
+          path: android-client/app/build/outputs/apk/release/phonekey-android-release.apk
+          if-no-files-found: error
+      - name: Upload unsigned release APK for diagnostics only
+        if: ${{ hashFiles('android-client/app/build/outputs/apk/release/app-release-unsigned.apk') != '' && hashFiles('android-client/app/build/outputs/apk/release/phonekey-android-release.apk') == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonekey-android-release-unsigned-DO-NOT-INSTALL
           path: android-client/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
