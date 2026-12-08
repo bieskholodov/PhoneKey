@@ -196,8 +196,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(UnlockForegroundService.EXTRA_REQUEST_ID, requestId)
             putExtra(UnlockForegroundService.EXTRA_ACCEPTED, accepted)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(result)
-        else startService(result)
+        startService(result)
     }
 
     private fun startCamera() {
