@@ -306,6 +306,14 @@ class MainActivity : AppCompatActivity() {
         approveButton.minimumHeight = dp(58)
         approveButton.setPadding(dp(12), dp(10), dp(12), dp(10))
         root.addView(approveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply { bottomMargin = dp(12) })
+        val addComputerLabel = TextView(this).apply {
+            text = "НАВЕДИТЕ КАМЕРУ НА QR-КОД"
+            textSize = 11f
+            letterSpacing = 0.07f
+            setTextColor(muted)
+            setPadding(dp(2), dp(10), 0, dp(8))
+            visibility = View.GONE
+        }
         val scanToggle = Button(this).apply {
             text = "＋   Добавить компьютер"
             textSize = 15f
@@ -322,14 +330,6 @@ class MainActivity : AppCompatActivity() {
                 text = if (opening) "Закрыть сканер" else "＋   Добавить компьютер"
                 status.text = if (opening) "Наведи камеру на QR-код сопряжения Debian." else "Готов к безопасному подтверждению входа."
             }
-        }
-        val addComputerLabel = TextView(this).apply {
-            text = "НАВЕДИТЕ КАМЕРУ НА QR-КОД"
-            textSize = 11f
-            letterSpacing = 0.07f
-            setTextColor(muted)
-            setPadding(dp(2), dp(10), 0, dp(8))
-            visibility = View.GONE
         }
         scannerFrame.visibility = View.GONE
         codeInput.visibility = View.GONE
