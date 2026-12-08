@@ -40,6 +40,19 @@ class UnlockForegroundService : Service() {
                 manager.cancel(id.hashCode())
                 return START_STICKY
             }
+            ACTION_MANUAL_UNLOCK -> {
+                val host = intent.getStringExtra(EXTRA_MANUAL_HOST).orEmpty()
+                val port = intent.getIntExtra(EXTRA_MANUAL_PORT, 0)
+                if (host.isNotBlank() && port in 1..65535) {
+                    PhoneKeyDiagnostics.log(this, "Manual unlock requested for " + host + ":" + port)
+                    val client = udpClient
+                    if (client != null) client.requestUnlock(host, port)
+                    else PhoneKeyDiagnostics.log(this, "Manual unlock unavailable: UDP client not initialized")
+                } else {
+                    PhoneKeyDiagnostics.log(this, "Manual unlock rejected: missing host/port")
+                }
+                return START_STICKY
+            }
             ACTION_STOP -> {
                 stopListener()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -189,6 +202,9 @@ class UnlockForegroundService : Service() {
     companion object {
         const val ACTION_APPROVE = "bies.dyndns.idknet.com.APPROVE_UNLOCK"
         const val ACTION_RESULT = "bies.dyndns.idknet.com.UNLOCK_RESULT"
+        const val ACTION_MANUAL_UNLOCK = "bies.dyndns.idknet.com.MANUAL_UNLOCK"
+        const val EXTRA_MANUAL_HOST = "manual_unlock_host"
+        const val EXTRA_MANUAL_PORT = "manual_unlock_port"
         const val ACTION_STOP = "bies.dyndns.idknet.com.STOP_UNLOCK"
         const val EXTRA_KEY = "unlock_key"
         const val EXTRA_DEVICE_ID = "unlock_device_id"
