@@ -48,7 +48,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var codeInput: EditText
     private lateinit var pairButton: Button
     private var payload: PairingPayload? = null
-    private var unlockServer: PhoneUnlockServer? = null
     private var scanning = true
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
@@ -125,6 +124,7 @@ class MainActivity : AppCompatActivity() {
                 activateUnlockServer(saved)
             }
         }
+        handleApprovalIntent(intent)
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
@@ -138,30 +138,59 @@ class MainActivity : AppCompatActivity() {
             status.text = "Нет сохранённых данных сопряжения."
             return
         }
-        unlockServer?.stop()
-        unlockServer = PhoneUnlockServer(39771, key, deviceId) { _, answer ->
-            runOnUiThread {
-                val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-                    answer(false)
-                } else {
-                    val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { answer(true) }
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { answer(false) }
-                    })
-                    prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Разблокировка PhoneKey")
-                        .setSubtitle("Подтверди запрос от " + response.optString("deviceName", "сопряжённого компьютера"))
-                        .setAllowedAuthenticators(authenticators).build())
-                }
-            }
+        val serviceIntent = Intent(this, UnlockForegroundService::class.java).apply {
+            putExtra(UnlockForegroundService.EXTRA_KEY, key)
+            putExtra(UnlockForegroundService.EXTRA_DEVICE_ID, deviceId)
+            putExtra(UnlockForegroundService.EXTRA_DEVICE_NAME, response.optString("deviceName"))
         }
         try {
-            unlockServer?.start()
-            status.text = "Сопряжение сохранено. Сервер TCP 39771 активен, пока приложение открыто."
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+            status.text = "Сопряжение сохранено. Служба PhoneKey активна в фоне; запрос подтверждается через уведомление."
         } catch (e: Exception) {
-            status.text = "Сопряжение сохранено, но сервер не запустился: " + (e.message ?: "ошибка")
+            status.text = "Не удалось запустить фоновую службу: " + (e.message ?: "ошибка")
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleApprovalIntent(intent)
+    }
+
+    private fun handleApprovalIntent(intent: android.content.Intent?) {
+        if (intent?.action != UnlockForegroundService.ACTION_APPROVE) return
+        val requestId = intent.getStringExtra(UnlockForegroundService.EXTRA_REQUEST_ID) ?: return
+        val deviceName = intent.getStringExtra(UnlockForegroundService.EXTRA_DEVICE_NAME).orEmpty()
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            sendApprovalResult(requestId, false)
+            return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                sendApprovalResult(requestId, true)
+                status.text = "Запрос PhoneKey подтверждён."
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                sendApprovalResult(requestId, false)
+                status.text = "Запрос PhoneKey отклонён или отменён."
+            }
+        })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Разблокировка PhoneKey")
+            .setSubtitle("Подтверди запрос от " + deviceName.ifBlank { "сопряжённого компьютера" })
+            .setAllowedAuthenticators(authenticators).build())
+    }
+
+    private fun sendApprovalResult(requestId: String, accepted: Boolean) {
+        val result = Intent(this, UnlockForegroundService::class.java).apply {
+            action = UnlockForegroundService.ACTION_RESULT
+            putExtra(UnlockForegroundService.EXTRA_REQUEST_ID, requestId)
+            putExtra(UnlockForegroundService.EXTRA_ACCEPTED, accepted)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(result)
+        else startService(result)
     }
 
     private fun startCamera() {
@@ -324,7 +353,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        unlockServer?.stop()
         cameraExecutor.shutdown()
         worker.shutdown()
         scanner.close()
