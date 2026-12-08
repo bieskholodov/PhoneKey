@@ -43,9 +43,10 @@ class UnlockForegroundService : Service() {
             }
         }
 
-        val key = intent?.getStringExtra(EXTRA_KEY).orEmpty()
-        val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID).orEmpty()
-        val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty()
+        val saved = if (intent == null) SecureStore(this).load() else null
+        val key = intent?.getStringExtra(EXTRA_KEY) ?: saved?.optString("passwordKey").orEmpty()
+        val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID) ?: saved?.optString("deviceId").orEmpty()
+        val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: saved?.optString("deviceName").orEmpty()
         if (key.isBlank() || deviceId.isBlank()) {
             stopSelf()
             return START_NOT_STICKY
