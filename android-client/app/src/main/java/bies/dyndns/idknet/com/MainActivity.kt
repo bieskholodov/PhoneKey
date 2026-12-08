@@ -296,36 +296,15 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(header)
         root.addView(status)
+        // Hidden on the home screen. This button is only revealed transiently
+        // when an unlock request notification opens the app; normal approval
+        // starts directly from the notification and uses the system biometric prompt.
         approveButton = Button(this).apply {
-            text = "Разблокировать компьютер"
-            visibility = android.view.View.VISIBLE
+            text = "Подтвердить разблокировку"
+            visibility = View.GONE
             setOnClickListener {
                 val requestId = pendingApprovalId
-                if (requestId != null) {
-                    authenticateApproval(requestId, pendingDeviceName)
-                } else {
-                    val saved = SecureStore(this@MainActivity).load()
-                    if (saved == null) {
-                        status.text = "Нет сохранённого сопряжения. Сначала сопряги PhoneKey с Debian."
-                    } else {
-                        val host = saved.optString("host")
-                        val port = saved.optInt("unlockServerPort", 0)
-                        if (host.isBlank() || port !in 1..65535) {
-                            status.text = "В сохранённом сопряжении нет адреса или TCP-порта PulseUnlock."
-                        } else {
-                            status.text = "Порты: телефон UDP 39772; Debian TCP " + port + ". Отправляю запрос к " + host + ":" + port
-                            val manual = Intent(this@MainActivity, UnlockForegroundService::class.java)
-                            manual.action = UnlockForegroundService.ACTION_MANUAL_UNLOCK
-                            manual.putExtra(UnlockForegroundService.EXTRA_MANUAL_HOST, host)
-                            manual.putExtra(UnlockForegroundService.EXTRA_MANUAL_PORT, port)
-                            try {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(manual) else startService(manual)
-                            } catch (e: Exception) {
-                                status.text = "Не удалось отправить запрос: " + (e.message ?: "ошибка")
-                            }
-                        }
-                    }
-                }
+                if (requestId != null) authenticateApproval(requestId, pendingDeviceName)
             }
         }
         approveButton.background = rounded(blue, cyan, 26)
