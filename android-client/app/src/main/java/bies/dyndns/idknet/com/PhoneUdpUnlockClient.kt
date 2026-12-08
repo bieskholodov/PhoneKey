@@ -32,39 +32,62 @@ internal class PhoneUdpUnlockClient(
 
     fun start() {
         if (running) return
-        socket = DatagramSocket(null).apply {
-            reuseAddress = true
-            bind(InetSocketAddress("0.0.0.0", udpPort))
-            soTimeout = 1000
-        }
         running = true
         thread = Thread {
-            val buffer = ByteArray(4096)
             while (running) {
+                var activeSocket: DatagramSocket? = null
                 try {
-                    val packet = DatagramPacket(buffer, buffer.size)
-                    socket?.receive(packet)
-                    val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
-                    if (beacon.optString("deviceId") != pairedDeviceId) continue
-                    PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
-                    val ip = beacon.optString("pcbuIP")
-                    val port = beacon.optInt("pcbuPort", -1)
-                    if (!ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || port !in 1..65535) continue
-                    val now = System.currentTimeMillis()
-                    if (now - lastAttemptAt < 1500) continue
-                    if (!connectionInProgress.compareAndSet(false, true)) continue
-                    lastAttemptAt = now
-                    Thread {
-                        try { connectAndUnlock(ip, port) }
-                        finally { connectionInProgress.set(false) }
-                    }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
-                } catch (_: SocketTimeoutException) {
-                    continue
+                    activeSocket = DatagramSocket(null).apply {
+                        reuseAddress = true
+                        broadcast = true
+                        bind(InetSocketAddress("0.0.0.0", udpPort))
+                        soTimeout = 1000
+                    }
+                    socket = activeSocket
+                    PhoneKeyDiagnostics.log(appContext, "UDP listener bound on 0.0.0.0:$udpPort")
+                    val buffer = ByteArray(4096)
+                    while (running && !activeSocket.isClosed) {
+                        try {
+                            val packet = DatagramPacket(buffer, buffer.size)
+                            activeSocket.receive(packet)
+                            val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
+                            if (beacon.optString("deviceId") != pairedDeviceId) continue
+                            PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
+                            val ip = beacon.optString("pcbuIP")
+                            val port = beacon.optInt("pcbuPort", -1)
+                            if (!ip.matches(Regex("[0-9]{1,3}(\\\\.[0-9]{1,3}){3}") ) || port !in 1..65535) {
+                                PhoneKeyDiagnostics.log(appContext, "Ignored beacon with invalid IP/port")
+                                continue
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastAttemptAt < 1500) continue
+                            if (!connectionInProgress.compareAndSet(false, true)) continue
+                            lastAttemptAt = now
+                            Thread {
+                                try { connectAndUnlock(ip, port) }
+                                finally { connectionInProgress.set(false) }
+                            }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
+                        } catch (_: SocketTimeoutException) {
+                            // A normal periodic wake-up to check whether stop() was called.
+                        }
+                    }
                 } catch (e: Exception) {
-                    if (running) PhoneKeyDiagnostics.log(appContext, "UDP listener error: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
-                    if (!running) break
+                    if (running) {
+                        PhoneKeyDiagnostics.log(appContext, "UDP socket failed; will recreate: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
+                    }
+                } finally {
+                    try { activeSocket?.close() } catch (_: Exception) {}
+                    if (socket === activeSocket) socket = null
+                }
+                if (running) {
+                    try {
+                        Thread.sleep(1000)
+                    } catch (_: InterruptedException) {
+                        if (!running) break
+                    }
                 }
             }
+            PhoneKeyDiagnostics.log(appContext, "UDP listener thread exited")
         }.apply { name = "PhoneKey-udp-beacon"; isDaemon = true; start() }
     }
 
