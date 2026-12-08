@@ -296,7 +296,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(header)
         root.addView(status)
-        root.addView(hero)
         approveButton = Button(this).apply {
             text = "Разблокировать компьютер"
             visibility = android.view.View.VISIBLE
@@ -372,6 +371,20 @@ class MainActivity : AppCompatActivity() {
         pairButton.setTextColor(white)
         pairButton.isAllCaps = false
         root.addView(pairButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
+
+        // Keep the scanner controls at the top, directly under the app header.
+        // The promotional hero/banner is intentionally removed to make the
+        // pairing flow immediately accessible.
+        root.removeView(scanToggle)
+        root.removeView(addComputerLabel)
+        root.removeView(scannerFrame)
+        root.removeView(codeInput)
+        root.removeView(pairButton)
+        root.addView(scanToggle, 1)
+        root.addView(addComputerLabel, 2)
+        root.addView(scannerFrame, 3)
+        root.addView(codeInput, 4)
+        root.addView(pairButton, 5)
         deletePairingButton = Button(this).apply {
             text = "Удалить сохранённое сопряжение"
             setOnClickListener {
