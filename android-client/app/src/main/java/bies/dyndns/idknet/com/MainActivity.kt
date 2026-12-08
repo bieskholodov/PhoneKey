@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 val opening = scannerFrame.visibility != View.VISIBLE
                 scannerFrame.visibility = if (opening) View.VISIBLE else View.GONE
+                addComputerLabel.visibility = if (opening) View.VISIBLE else View.GONE
                 codeInput.visibility = if (opening) View.VISIBLE else View.GONE
                 pairButton.visibility = if (opening) View.VISIBLE else View.GONE
                 text = if (opening) "Закрыть сканер" else "＋   Добавить компьютер"
