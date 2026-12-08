@@ -94,6 +94,21 @@ internal class PhoneUdpUnlockClient(
         }.apply { name = "PhoneKey-udp-beacon"; isDaemon = true; start() }
     }
 
+    fun requestUnlock(ip: String, port: Int) {
+        if (ip.isBlank() || port !in 1..65535) {
+            PhoneKeyDiagnostics.log(appContext, "Manual unlock rejected: invalid host/port")
+            return
+        }
+        if (!connectionInProgress.compareAndSet(false, true)) {
+            PhoneKeyDiagnostics.log(appContext, "Manual unlock ignored: connection already in progress")
+            return
+        }
+        Thread {
+            try { connectAndUnlock(ip, port) }
+            finally { connectionInProgress.set(false) }
+        }.apply { name = "PhoneKey-manual-unlock"; isDaemon = true; start() }
+    }
+
     private fun connectAndUnlock(ip: String, port: Int) {
         PhoneKeyDiagnostics.log(appContext, "UDP beacon accepted; TCP $ip:$port")
         try {
