@@ -411,7 +411,7 @@ internal object Crypto {
     }
 }
 
-private class SecureStore(private val activity: AppCompatActivity) {
+internal class SecureStore(private val activity: android.content.Context) {
     fun load(): JSONObject? {
         return try {
             val encoded = activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
