@@ -119,9 +119,49 @@ class MainActivity : AppCompatActivity() {
         root.addView(pairButton)
         setContentView(root)
 
+        // Restore the encrypted pairing after an app/process restart.
+        SecureStore(this).load()?.let { saved ->
+            if (saved.optString("passwordKey").isNotBlank() && saved.optString("deviceId").isNotBlank()) {
+                activateUnlockServer(saved)
+            }
+        }
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun activateUnlockServer(response: JSONObject) {
+        val key = response.optString("passwordKey")
+        val deviceId = response.optString("deviceId")
+        if (key.isBlank() || deviceId.isBlank()) {
+            status.text = "Нет сохранённых данных сопряжения."
+            return
+        }
+        unlockServer?.stop()
+        unlockServer = PhoneUnlockServer(39771, key, deviceId) { _, answer ->
+            runOnUiThread {
+                val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+                    answer(false)
+                } else {
+                    val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { answer(true) }
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { answer(false) }
+                    })
+                    prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Разблокировка PhoneKey")
+                        .setSubtitle("Подтверди запрос от " + response.optString("deviceName", "сопряжённого компьютера"))
+                        .setAllowedAuthenticators(authenticators).build())
+                }
+            }
+        }
+        try {
+            unlockServer?.start()
+            status.text = "Сопряжение сохранено. Сервер TCP 39771 активен, пока приложение открыто."
+        } catch (e: Exception) {
+            status.text = "Сопряжение сохранено, но сервер не запустился: " + (e.message ?: "ошибка")
+        }
     }
 
     private fun startCamera() {
@@ -202,35 +242,7 @@ class MainActivity : AppCompatActivity() {
                     put("pairedAt", System.currentTimeMillis())
                 }.toString())
                 runOnUiThread {
-                    val key = response.optString("passwordKey")
-                    if (key.isNotBlank()) {
-                        unlockServer?.stop()
-                        unlockServer = PhoneUnlockServer(39771, key, response.optString("deviceId")) { _, answer ->
-                            runOnUiThread {
-                                val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                                if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-                                    answer(false)
-                                } else {
-                                    val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-                                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { answer(true) }
-                                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { answer(false) }
-                                    })
-                                    prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
-                                        .setTitle("Разблокировка PhoneKey")
-                                        .setSubtitle("Подтверди запрос от " + response.optString("deviceName"))
-                                        .setAllowedAuthenticators(authenticators).build())
-                                }
-                            }
-                        }
-                        try {
-                            unlockServer?.start()
-                            status.text = "Сопряжение завершено. TCP-сервер 39771 запущен. Держи приложение открытым для подтверждения запросов."
-                        } catch (e: Exception) {
-                            status.text = "Сопряжение выполнено, запуск сервера не удался: " + e.message
-                        }
-                    } else {
-                        status.text = "Сопряжение выполнено, но ключ разблокировки отсутствует."
-                    }
+                    activateUnlockServer(response)
                     pairButton.isEnabled = true
                 }
             } catch (e: Exception) {
@@ -372,6 +384,20 @@ internal object Crypto {
 }
 
 private class SecureStore(private val activity: AppCompatActivity) {
+    fun load(): JSONObject? {
+        return try {
+            val encoded = activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
+                .getString("paired_device", null) ?: return null
+            val packed = Base64.decode(encoded, Base64.NO_WRAP)
+            require(packed.size > 12)
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = ks.getKey("phonekey-pulseunlock-storage-v1", null) as? java.security.Key ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, packed.copyOfRange(0, 12)))
+            JSONObject(String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8))
+        } catch (_: Exception) { null }
+    }
+
     fun save(plain: String) {
         val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "phonekey-pulseunlock-storage-v1"
