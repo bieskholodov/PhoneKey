@@ -56,7 +56,7 @@ jobs:
           Type=Application
           Name=PulseUnlock
           Comment=Unlock this computer using your phone
-          Exec=/opt/pulseunlock/AppRun
+          Exec=pkexec /opt/pulseunlock/AppRun
           Icon=PulseUnlock
           Terminal=false
           Categories=Utility;Security;
