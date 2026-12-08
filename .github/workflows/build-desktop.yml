@@ -53,13 +53,27 @@ jobs:
            Unlock this Debian computer using a paired phone. Cloud pairing is hidden in this build;
            local UDP, TCP, Bluetooth and manual pairing remain available.
           EOF
+          # Launch through a user-session wrapper so pkexec receives the active GUI
+          # display credentials instead of stripping DISPLAY/XAUTHORITY.
+          cat > "$ROOT/usr/bin/pulseunlock-launch" <<'LAUNCHER'
+          #!/bin/sh
+          set -eu
+          [ -n "${DISPLAY:-}" ] || { echo "PulseUnlock: DISPLAY is not set; launch from the desktop session." >&2; exit 1; }
+          set -- env "DISPLAY=$DISPLAY"
+          [ -n "${XAUTHORITY:-}" ] && set -- "$@" "XAUTHORITY=$XAUTHORITY"
+          [ -n "${WAYLAND_DISPLAY:-}" ] && set -- "$@" "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
+          [ -n "${XDG_RUNTIME_DIR:-}" ] && set -- "$@" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+          [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && set -- "$@" "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"
+          exec pkexec "$@" /opt/pulseunlock/AppRun
+          LAUNCHER
+          chmod 0755 "$ROOT/usr/bin/pulseunlock-launch"
           cat > "$ROOT/usr/share/applications/pulseunlock.desktop" <<'EOF'
           [Desktop Entry]
           Version=1.0
           Type=Application
           Name=PulseUnlock
           Comment=Unlock this computer using your phone
-          Exec=pkexec /opt/pulseunlock/AppRun
+          Exec=/usr/bin/pulseunlock-launch
           Icon=PulseUnlock
           Terminal=false
           Categories=Utility;Security;
