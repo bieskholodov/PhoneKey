@@ -132,6 +132,31 @@ class MainActivity : AppCompatActivity() {
                 popup.menu.add("Диагностика подключения").setOnMenuItemClickListener {
                     diagnosticsButton.performClick(); true
                 }
+                popup.menu.add("Выбрать компьютер").setOnMenuItemClickListener {
+                    val devices = SecureStore(this@MainActivity).loadAll()
+                    if (devices.isEmpty()) {
+                        AlertDialog.Builder(this@MainActivity).setMessage("Нет сопряжённых компьютеров. Добавь компьютер через QR-код.").setPositiveButton("ОК", null).show()
+                    } else {
+                        val labels = devices.map { it.optString("deviceName", "Компьютер").ifBlank { "Компьютер" } +
+                            " — " + it.optString("host", "адрес неизвестен") }.toTypedArray()
+                        AlertDialog.Builder(this@MainActivity).setTitle("Активный компьютер")
+                            .setItems(labels) { _, which ->
+                                val selected = devices[which]
+                                SecureStore(this@MainActivity).save(selected.toString())
+                                status.text = "Активный компьютер: " + selected.optString("deviceName", "Компьютер") +
+                                    ". Перезапускаю защищённое подключение…"
+                                val stop = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
+                                    action = UnlockForegroundService.ACTION_STOP
+                                }
+                                try { startService(stop) } catch (_: Exception) {}
+                                val start = Intent(this@MainActivity, UnlockForegroundService::class.java)
+                                try {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(start) else startService(start)
+                                } catch (_: Exception) {}
+                            }.show()
+                    }
+                    true
+                }
                 popup.menu.add("Настройки").setOnMenuItemClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("Настройки PhoneKey")
                         .setMessage("Запрос разблокировки подтверждается биометрией или кодом блокировки телефона. Сопряжение хранится в защищённом хранилище Android.")
@@ -599,7 +624,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val endpoint = if (p.ip.isNotBlank()) Endpoint(p.ip, p.port) else discover(p)
                 val response = performPairing(endpoint, p)
-                SecureStore(this).save(JSONObject().apply {
+                SecureStore(this).addAndActivate(JSONObject().apply {
                     put("deviceId", response.optString("deviceId"))
                     put("deviceName", response.optString("deviceName"))
                     put("deviceOS", response.optString("deviceOS"))
@@ -610,7 +635,7 @@ class MainActivity : AppCompatActivity() {
                     put("encKey", p.encKey)
                     put("host", endpoint.host)
                     put("pairedAt", System.currentTimeMillis())
-                }.toString())
+                })
                 runOnUiThread {
                     activateUnlockServer(response)
                     pairButton.isEnabled = true
@@ -754,53 +779,88 @@ internal object Crypto {
 }
 
 internal class SecureStore(private val activity: android.content.Context) {
-    fun load(): JSONObject? {
-        return try {
-            val encoded = activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
-                .getString("paired_device", null) ?: return null
-            val packed = Base64.decode(encoded, Base64.NO_WRAP)
-            require(packed.size > 12)
-            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val key = ks.getKey("phonekey-pulseunlock-storage-v1", null) as? java.security.Key ?: return null
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, packed.copyOfRange(0, 12)))
-            JSONObject(String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8))
-        } catch (_: Exception) { null }
+    private val prefs get() = activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
+    private val alias = "phonekey-pulseunlock-storage-v1"
+
+    private fun storageKey(): java.security.Key {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (ks.containsAlias(alias)) return ks.getKey(alias, null) as java.security.Key
+        val generator = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            alias, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun encrypt(text: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, storageKey())
+        val packed = cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String): String {
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        require(packed.size > 12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, storageKey(), javax.crypto.spec.GCMParameterSpec(128, packed.copyOfRange(0, 12)))
+        return String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
+    }
+
+    fun load(): JSONObject? = try {
+        val encoded = prefs.getString("paired_device", null) ?: return null
+        JSONObject(decrypt(encoded))
+    } catch (_: Exception) { null }
+
+    /** Loads the device collection and migrates the legacy single-device record without deleting it. */
+    fun loadAll(): MutableList<JSONObject> {
+        try {
+            val encoded = prefs.getString("paired_devices", null)
+            if (encoded != null) {
+                val array = org.json.JSONArray(decrypt(encoded))
+                return MutableList(array.length()) { array.getJSONObject(it) }
+            }
+        } catch (_: Exception) {}
+        val legacy = load() ?: return mutableListOf()
+        return mutableListOf(legacy)
+    }
+
+    private fun saveAll(devices: List<JSONObject>) {
+        prefs.edit().putString("paired_devices", encrypt(org.json.JSONArray(devices).toString())).apply()
+    }
+
+    @Synchronized fun addAndActivate(device: JSONObject) {
+        val devices = loadAll()
+        val id = device.optString("deviceId")
+        val index = devices.indexOfFirst { it.optString("deviceId") == id && id.isNotBlank() }
+        if (index >= 0) devices[index] = device else devices.add(device)
+        saveAll(devices)
+        save(device.toString())
+    }
+
+    @Synchronized fun removeActive(): Boolean {
+        val active = load() ?: return false
+        val id = active.optString("deviceId")
+        val devices = loadAll().filterNot { it.optString("deviceId") == id }.toMutableList()
+        saveAll(devices)
+        prefs.edit().remove("paired_device").apply()
+        if (devices.isNotEmpty()) save(devices.first().toString())
+        return devices.isNotEmpty()
     }
 
     fun clear() {
-        activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
-            .edit().remove("paired_device").apply()
+        prefs.edit().remove("paired_device").remove("paired_devices").apply()
         try {
             val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            if (ks.containsAlias("phonekey-pulseunlock-storage-v1")) {
-                ks.deleteEntry("phonekey-pulseunlock-storage-v1")
-            }
+            if (ks.containsAlias(alias)) ks.deleteEntry(alias)
         } catch (_: Exception) {}
     }
 
     fun save(plain: String) {
-        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val alias = "phonekey-pulseunlock-storage-v1"
-        val key = if (ks.containsAlias(alias)) ks.getKey(alias, null) as java.security.Key else {
-            val generator = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
-            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
-                alias,
-                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-            generator.init(spec)
-            generator.generateKey()
-        }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        val packed = cipher.iv + encrypted
-        activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE).edit()
-            .putString("paired_device", Base64.encodeToString(packed, Base64.NO_WRAP))
-            .apply()
+        prefs.edit().putString("paired_device", encrypt(plain)).apply()
     }
 }
 
