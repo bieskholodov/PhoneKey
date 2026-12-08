@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
         }
         pairButton = Button(this).apply {
             text = "Сопрячь с Debian"
-            isEnabled = false
+            isEnabled = true
             setOnClickListener {
                 val p = payload ?: parsePayload(codeInput.text.toString())
                 if (p == null) {
@@ -103,18 +103,6 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     payload = p
                     pair(p)
-                }
-            }
-        }
-        val decodeButton = Button(this).apply {
-            text = "Проверить введённый код"
-            setOnClickListener {
-                val p = parsePayload(codeInput.text.toString())
-                if (p == null) status.text = "Неверный QR или код сопряжения."
-                else {
-                    payload = p
-                    pairButton.isEnabled = true
-                    status.text = "Код распознан: метод ${p.method}. Нажми «Сопрячь с Debian»."
                 }
             }
         }
@@ -155,27 +143,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(approveButton)
         root.addView(preview)
         root.addView(codeInput)
-        root.addView(decodeButton)
         root.addView(pairButton)
-        val restartButton = Button(this).apply {
-            text = "Перезапустить подключение"
-            setOnClickListener {
-                val saved = SecureStore(this@MainActivity).load()
-                if (saved == null) {
-                    status.text = "Сопряжение не сохранено. Сначала отсканируй новый QR-код."
-                } else {
-                    val stop = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
-                        action = UnlockForegroundService.ACTION_STOP
-                    }
-                    startService(stop)
-                    status.text = "Перезапускаю службу PhoneKey…"
-                    window.decorView.postDelayed({
-                        if (!isFinishing) activateUnlockServer(saved)
-                    }, 700)
-                }
-            }
-        }
-        root.addView(restartButton)
         val deleteButton = Button(this).apply {
             text = "Удалить сохранённое сопряжение"
             setOnClickListener {
