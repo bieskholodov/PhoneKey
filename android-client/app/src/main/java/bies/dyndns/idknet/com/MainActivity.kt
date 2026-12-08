@@ -10,6 +10,11 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.view.ViewGroup
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+import android.widget.FrameLayout
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Button
@@ -83,13 +88,65 @@ class MainActivity : AppCompatActivity() {
             setTextColor(android.graphics.Color.WHITE)
         }
         status = TextView(this).apply {
-            text = "Сканируй QR-код, показанный PulseUnlock на Debian. Для локального сопряжения оба устройства должны быть в одной сети Wi-Fi."
+            text = "Сопряжение с Debian · Наведи камеру на QR-код"
             textSize = 15f
             setTextColor(android.graphics.Color.LTGRAY)
             setPadding(0, 10, 0, 12)
         }
         preview = PreviewView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (240 * resources.displayMetrics.density).toInt())
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+        val scannerFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (320 * resources.displayMetrics.density).toInt()).apply {
+                bottomMargin = (12 * resources.displayMetrics.density).toInt()
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.rgb(8, 17, 34))
+                cornerRadius = 24 * resources.displayMetrics.density
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), android.graphics.Color.rgb(35, 145, 255))
+            }
+            clipToOutline = true
+            addView(preview)
+            addView(object : View(this@MainActivity) {
+                private val density = resources.displayMetrics.density
+                private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.rgb(45, 205, 255)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4 * density
+                    strokeCap = Paint.Cap.ROUND
+                }
+                override fun onDraw(canvas: Canvas) {
+                    super.onDraw(canvas)
+                    val w = width.toFloat()
+                    val h = height.toFloat()
+                    val size = minOf(w * 0.68f, h * 0.66f)
+                    val left = (w - size) / 2
+                    val top = (h - size) / 2
+                    val corner = size * 0.18f
+                    val len = size * 0.22f
+                    // Four bright corner guides keep the scan target clear without obscuring the QR code.
+                    for (x in listOf(left, left + size)) {
+                        for (y in listOf(top, top + size)) {
+                            val sx = if (x == left) 1f else -1f
+                            val sy = if (y == top) 1f else -1f
+                            canvas.drawLine(x, y + sy * corner, x, y + sy * (corner + len), paint)
+                            canvas.drawLine(x + sx * corner, y, x + sx * (corner + len), y, paint)
+                        }
+                    }
+                }
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "НАВЕДИТЕ КАМЕРУ НА QR-КОД"
+                textSize = 11f
+                letterSpacing = 0.08f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                setShadowLayer(8f, 0f, 1f, android.graphics.Color.BLACK)
+                setPadding(12, 8, 12, 8)
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM)
+            })
         }
         codeInput = EditText(this).apply {
             hint = "Или вставь код сопряжения"
@@ -145,7 +202,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(approveButton)
-        root.addView(preview)
+        root.addView(scannerFrame)
         root.addView(codeInput)
         root.addView(pairButton)
         deletePairingButton = Button(this).apply {
