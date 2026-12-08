@@ -63,7 +63,7 @@ class UnlockForegroundService : Service() {
 
         val store = SecureStore(this)
         val saved = store.load()
-        val pairings = store.loadAll()
+        val pairings = store.loadAll().sortedBy { if (it.optString("deviceId") == saved?.optString("deviceId")) 0 else 1 }
         val encryptionKey = intent?.getStringExtra(EXTRA_KEY) ?: saved?.optString("encKey").orEmpty()
         val passwordKey = intent?.getStringExtra(EXTRA_PASSWORD_KEY) ?: saved?.optString("passwordKey").orEmpty()
         val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID) ?: saved?.optString("deviceId").orEmpty()
