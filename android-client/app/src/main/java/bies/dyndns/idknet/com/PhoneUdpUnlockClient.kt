@@ -11,7 +11,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * PulseUnlock-compatible UDP beacon listener + phone-initiated TCP unlock flow.
@@ -27,7 +27,7 @@ internal class PhoneUdpUnlockClient(
     private var socket: DatagramSocket? = null
     private var thread: Thread? = null
     @Volatile private var lastAttemptAt = 0L
-    private val connectionInProgress = AtomicBoolean(false)
+    private val devicesInProgress = ConcurrentHashMap.newKeySet<String>()
 
     fun start() {
         if (running) return
@@ -65,12 +65,13 @@ internal class PhoneUdpUnlockClient(
                             }
                             val now = System.currentTimeMillis()
                             if (now - lastAttemptAt < 1500) continue
-                            if (!connectionInProgress.compareAndSet(false, true)) continue
+                            val deviceId = pairing.optString("deviceId")
+                            if (!devicesInProgress.add(deviceId)) continue
                             lastAttemptAt = now
                             Thread {
                                 try { connectAndUnlock(ip, port, pairing) }
-                                finally { connectionInProgress.set(false) }
-                            }.apply { name = "PhoneKey-unlock-connection"; isDaemon = true; start() }
+                                finally { devicesInProgress.remove(deviceId) }
+                            }.apply { name = "PhoneKey-unlock-connection-$deviceId"; isDaemon = true; start() }
                         } catch (_: SocketTimeoutException) {
                             // A normal periodic wake-up to check whether stop() was called.
                         }
@@ -100,15 +101,19 @@ internal class PhoneUdpUnlockClient(
             PhoneKeyDiagnostics.log(appContext, "Manual unlock rejected: invalid host/port")
             return
         }
-        if (!connectionInProgress.compareAndSet(false, true)) {
-            PhoneKeyDiagnostics.log(appContext, "Manual unlock ignored: connection already in progress")
+        val pairing = pairings.firstOrNull()
+        if (pairing == null) {
+            PhoneKeyDiagnostics.log(appContext, "Manual unlock rejected: no paired computers")
+            return
+        }
+        val deviceId = pairing.optString("deviceId")
+        if (!devicesInProgress.add(deviceId)) {
+            PhoneKeyDiagnostics.log(appContext, "Manual unlock ignored: request for this computer already in progress")
             return
         }
         Thread {
-            try {
-                val pairing = pairings.firstOrNull()
-                if (pairing != null) connectAndUnlock(ip, port, pairing)
-            } finally { connectionInProgress.set(false) }
+            try { connectAndUnlock(ip, port, pairing) }
+            finally { devicesInProgress.remove(deviceId) }
         }.apply { name = "PhoneKey-manual-unlock"; isDaemon = true; start() }
     }
 
