@@ -26,7 +26,7 @@ internal class PhoneUdpUnlockClient(
     @Volatile private var running = false
     private var socket: DatagramSocket? = null
     private var thread: Thread? = null
-    @Volatile private var lastAttemptAt = 0L
+    private val lastAttemptAt = ConcurrentHashMap<String, Long>()
     private val devicesInProgress = ConcurrentHashMap.newKeySet<String>()
 
     fun start() {
@@ -64,10 +64,10 @@ internal class PhoneUdpUnlockClient(
                                 continue
                             }
                             val now = System.currentTimeMillis()
-                            if (now - lastAttemptAt < 1500) continue
                             val deviceId = pairing.optString("deviceId")
+                            if (now - (lastAttemptAt[deviceId] ?: 0L) < 1500) continue
                             if (!devicesInProgress.add(deviceId)) continue
-                            lastAttemptAt = now
+                            lastAttemptAt[deviceId] = now
                             Thread {
                                 try { connectAndUnlock(ip, port, pairing) }
                                 finally { devicesInProgress.remove(deviceId) }
