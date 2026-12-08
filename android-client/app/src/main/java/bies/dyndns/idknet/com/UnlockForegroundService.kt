@@ -72,7 +72,7 @@ class UnlockForegroundService : Service() {
                         action = ACTION_APPROVE
                         putExtra(EXTRA_REQUEST_ID, requestId)
                         putExtra(EXTRA_DEVICE_NAME, deviceName)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     }
                     try {
                         startActivity(open)
