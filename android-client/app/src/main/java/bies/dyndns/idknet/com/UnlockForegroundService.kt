@@ -62,10 +62,11 @@ class UnlockForegroundService : Service() {
         }
 
         val saved = if (intent == null) SecureStore(this).load() else null
-        val key = intent?.getStringExtra(EXTRA_KEY) ?: saved?.optString("passwordKey").orEmpty()
+        val encryptionKey = intent?.getStringExtra(EXTRA_KEY) ?: saved?.optString("encKey").orEmpty()
+        val passwordKey = intent?.getStringExtra(EXTRA_PASSWORD_KEY) ?: saved?.optString("passwordKey").orEmpty()
         val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID) ?: saved?.optString("deviceId").orEmpty()
         val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: saved?.optString("deviceName").orEmpty()
-        if (key.isBlank() || deviceId.isBlank()) {
+        if (encryptionKey.isBlank() || passwordKey.isBlank() || deviceId.isBlank()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -97,9 +98,9 @@ class UnlockForegroundService : Service() {
                     showApprovalNotification(requestId, deviceName)
                 }
             }
-            server = PhoneUnlockServer(PORT, key, deviceId, requestApproval).also { it.start() }
+            server = PhoneUnlockServer(PORT, encryptionKey, passwordKey, deviceId, requestApproval).also { it.start() }
             PhoneKeyDiagnostics.log(this, "Direct TCP listener started on $PORT")
-            udpClient = PhoneUdpUnlockClient(UDP_PORT, key, deviceId, requestApproval, applicationContext).also { it.start() }
+            udpClient = PhoneUdpUnlockClient(UDP_PORT, encryptionKey, passwordKey, deviceId, requestApproval, applicationContext).also { it.start() }
             val savedPairing = SecureStore(this).load()
             PhoneKeyDiagnostics.log(this, "Port map: phone TCP=$PORT (legacy/direct), phone UDP=$UDP_PORT, phone manual UDP=39773, desktop TCP=" + (savedPairing?.optInt("unlockServerPort", 0) ?: 0) + "; pairingMethod=" + (savedPairing?.optString("pairingMethod").orEmpty()))
             PhoneKeyDiagnostics.log(this, "UDP beacon listener started on $UDP_PORT; desktop must broadcast to this phone UDP port")
@@ -209,6 +210,7 @@ class UnlockForegroundService : Service() {
         const val EXTRA_MANUAL_PORT = "manual_unlock_port"
         const val ACTION_STOP = "bies.dyndns.idknet.com.STOP_UNLOCK"
         const val EXTRA_KEY = "unlock_key"
+        const val EXTRA_PASSWORD_KEY = "unlock_password_key"
         const val EXTRA_DEVICE_ID = "unlock_device_id"
         const val EXTRA_DEVICE_NAME = "unlock_device_name"
         const val EXTRA_REQUEST_ID = "unlock_request_id"
