@@ -1,0 +1,140 @@
+package bies.dyndns.idknet.com
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Keeps the local unlock listener alive while the app is backgrounded.
+ * Approval is deliberately user-mediated through a notification and device authentication.
+ */
+class UnlockForegroundService : Service() {
+    private var server: PhoneUnlockServer? = null
+    private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_RESULT -> {
+                val id = intent.getStringExtra(EXTRA_REQUEST_ID) ?: return START_NOT_STICKY
+                val accepted = intent.getBooleanExtra(EXTRA_ACCEPTED, false)
+                pending.remove(id)?.invoke(accepted)
+                val manager = getSystemService(NotificationManager::class.java)
+                manager.cancel(id.hashCode())
+                return START_STICKY
+            }
+            ACTION_STOP -> {
+                stopListener()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+
+        val key = intent?.getStringExtra(EXTRA_KEY).orEmpty()
+        val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID).orEmpty()
+        val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty()
+        if (key.isBlank() || deviceId.isBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        startForeground(NOTIFICATION_ID, serviceNotification())
+        try {
+            server?.stop()
+            server = PhoneUnlockServer(PORT, key, deviceId) { token, answer ->
+                val requestId = UUID.randomUUID().toString()
+                pending[requestId] = answer
+                showApprovalNotification(requestId, deviceName)
+            }.also { it.start() }
+        } catch (_: Exception) {
+            stopListener()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun serviceNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("PhoneKey активен")
+            .setContentText("Ожидание запроса от сопряжённого компьютера")
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+
+    private fun showApprovalNotification(requestId: String, deviceName: String) {
+        val open = Intent(this, MainActivity::class.java).apply {
+            action = ACTION_APPROVE
+            putExtra(EXTRA_REQUEST_ID, requestId)
+            putExtra(EXTRA_DEVICE_NAME, deviceName)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, requestId.hashCode(), open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Запрос разблокировки")
+            .setContentText("Нажми, чтобы проверить запрос от ${deviceName.ifBlank { "сопряжённого компьютера" }}")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(requestId.hashCode(), notification)
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "PhoneKey", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Статус службы и запросы подтверждения разблокировки"
+                }
+            )
+        }
+    }
+
+    private fun stopListener() {
+        server?.stop()
+        server = null
+        pending.values.forEach { it(false) }
+        pending.clear()
+    }
+
+    override fun onDestroy() {
+        stopListener()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_APPROVE = "bies.dyndns.idknet.com.APPROVE_UNLOCK"
+        const val ACTION_RESULT = "bies.dyndns.idknet.com.UNLOCK_RESULT"
+        const val ACTION_STOP = "bies.dyndns.idknet.com.STOP_UNLOCK"
+        const val EXTRA_KEY = "unlock_key"
+        const val EXTRA_DEVICE_ID = "unlock_device_id"
+        const val EXTRA_DEVICE_NAME = "unlock_device_name"
+        const val EXTRA_REQUEST_ID = "unlock_request_id"
+        const val EXTRA_ACCEPTED = "unlock_accepted"
+        private const val CHANNEL_ID = "phonekey_unlock"
+        private const val NOTIFICATION_ID = 39771
+        private const val PORT = 39771
+    }
+}
