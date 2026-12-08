@@ -105,9 +105,10 @@ internal class PhoneUdpUnlockClient(
             return
         }
         Thread {
-            val pairing = pairings.firstOrNull()
-            if (pairing != null) connectAndUnlock(ip, port, pairing)
-            finally { connectionInProgress.set(false) }
+            try {
+                val pairing = pairings.firstOrNull()
+                if (pairing != null) connectAndUnlock(ip, port, pairing)
+            } finally { connectionInProgress.set(false) }
         }.apply { name = "PhoneKey-manual-unlock"; isDaemon = true; start() }
     }
 
