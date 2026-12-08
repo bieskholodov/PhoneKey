@@ -198,8 +198,8 @@ void PairingForm::Show(QObject *viewLoader, QObject *window) {
   }
 
   m_PairingData.deviceType = "ANDROID";
-  m_PairingData.pairingMethodType = "CLOUD";
-  m_PairingData.pairingMethod = QString::fromUtf8(PairingMethodUtils::ToString(PairingMethod::CLOUD));
+  m_PairingData.pairingMethodType = "AUTO";
+  m_PairingData.pairingMethod = QString::fromUtf8(PairingMethodUtils::ToString(PairingMethod::UDP));
   m_PairingData.useLegacyPairing = false;
   m_CurrentStep = PairingStep::USER_PASSWORD_SELECT;
   m_StepStack = {};

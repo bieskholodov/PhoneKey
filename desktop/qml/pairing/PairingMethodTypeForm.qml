@@ -23,20 +23,6 @@ StepForm {
                 }
             }
             ColumnLayout {
-                RadioButton {
-                    ButtonGroup.group: methodRadioGroup
-                    property string methodStr: 'CLOUD'
-                    text: QI18n.Get('pairing_method_type_cloud_select')
-                    checked: PairingForm.GetData().pairingMethodType === methodStr
-                }
-                Label {
-                    Layout.preferredWidth: 500
-                    Layout.leftMargin: 40
-                    text: QI18n.Get('pairing_method_type_cloud_desc')
-                    wrapMode: Label.WordWrap
-                }
-            }
-            ColumnLayout {
                 visible: PairingForm.GetData().deviceType === 'ANDROID'
                 RadioButton {
                     ButtonGroup.group: methodRadioGroup
