@@ -57,6 +57,7 @@ class UnlockForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        PhoneKeyDiagnostics.log(this, "Starting listener for paired device")
         startForeground(NOTIFICATION_ID, serviceNotification())
         acquireNetworkLocks()
         try {
@@ -68,8 +69,11 @@ class UnlockForegroundService : Service() {
                 showApprovalNotification(requestId, deviceName)
             }
             server = PhoneUnlockServer(PORT, key, deviceId, requestApproval).also { it.start() }
-            udpClient = PhoneUdpUnlockClient(UDP_PORT, key, deviceId, requestApproval).also { it.start() }
-        } catch (_: Exception) {
+            PhoneKeyDiagnostics.log(this, "Direct TCP listener started on $PORT")
+            udpClient = PhoneUdpUnlockClient(UDP_PORT, key, deviceId, requestApproval, applicationContext).also { it.start() }
+            PhoneKeyDiagnostics.log(this, "UDP beacon listener started on $UDP_PORT")
+        } catch (e: Exception) {
+            PhoneKeyDiagnostics.log(this, "Listener start failed: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
             stopListener()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -149,6 +153,7 @@ class UnlockForegroundService : Service() {
     }
 
     private fun stopListener() {
+        PhoneKeyDiagnostics.log(this, "Stopping listener")
         releaseNetworkLocks()
         server?.stop()
         server = null
