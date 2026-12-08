@@ -55,7 +55,7 @@ internal class PhoneUdpUnlockClient(
                             PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
                             val ip = beacon.optString("pcbuIP")
                             val port = beacon.optInt("pcbuPort", -1)
-                            if (!ip.matches(Regex("[0-9]{1,3}(\\\\.[0-9]{1,3}){3}") ) || port !in 1..65535) {
+                            if (!ip.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) || port !in 1..65535) {
                                 PhoneKeyDiagnostics.log(appContext, "Ignored beacon with invalid IP/port")
                                 continue
                             }
