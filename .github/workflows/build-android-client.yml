@@ -56,6 +56,8 @@ jobs:
           fi
           mkdir -p signing
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > signing/release.keystore
+          echo "Checking keystore alias and entry type (no passwords or key material are printed)..."
+          keytool -list -v -keystore signing/release.keystore -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" | grep -E "Alias name:|Entry type:|SHA256:"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           test -x "$BUILD_TOOLS/apksigner"
           test -x "$BUILD_TOOLS/zipalign"
