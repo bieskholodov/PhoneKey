@@ -66,7 +66,23 @@ class UnlockForegroundService : Service() {
             val requestApproval: (String, (Boolean) -> Unit) -> Unit = { _, answer ->
                 val requestId = UUID.randomUUID().toString()
                 pending[requestId] = answer
-                showApprovalNotification(requestId, deviceName)
+                PhoneKeyDiagnostics.log(this, "Approval requested; activityVisible=" + MainActivity.isVisible)
+                if (MainActivity.isVisible) {
+                    val open = Intent(this, MainActivity::class.java).apply {
+                        action = ACTION_APPROVE
+                        putExtra(EXTRA_REQUEST_ID, requestId)
+                        putExtra(EXTRA_DEVICE_NAME, deviceName)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    try {
+                        startActivity(open)
+                    } catch (e: Exception) {
+                        PhoneKeyDiagnostics.log(this, "Could not open approval screen: " + e.javaClass.simpleName + "; showing notification")
+                        showApprovalNotification(requestId, deviceName)
+                    }
+                } else {
+                    showApprovalNotification(requestId, deviceName)
+                }
             }
             server = PhoneUnlockServer(PORT, key, deviceId, requestApproval).also { it.start() }
             PhoneKeyDiagnostics.log(this, "Direct TCP listener started on $PORT")
