@@ -293,8 +293,16 @@ class MainActivity : AppCompatActivity() {
         approveButton.visibility = android.view.View.VISIBLE
         approveButton.isEnabled = true
         approveButton.text = "Подтвердить разблокировку"
-        status.text = "Компьютер запрашивает разблокировку. Нажми кнопку подтверждения внутри PhoneKey."
-        PhoneKeyDiagnostics.log(this, "Approval request displayed in app button")
+        status.text = "Запрос от ${pendingDeviceName.ifBlank { "сопряжённого компьютера" }}. Подтверди личность, чтобы разблокировать."
+        PhoneKeyDiagnostics.log(this, "Approval notification opened; launching biometric confirmation")
+        // Tapping the notification is an explicit user action. Open the system
+        // biometric/device-credential prompt directly instead of requiring a
+        // second tap on the in-app button.
+        approveButton.post {
+            if (!isFinishing && pendingApprovalId == requestId) {
+                authenticateApproval(requestId, pendingDeviceName)
+            }
+        }
     }
 
     private fun authenticateApproval(requestId: String, deviceName: String) {
