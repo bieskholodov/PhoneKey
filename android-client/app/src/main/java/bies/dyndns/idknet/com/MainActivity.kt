@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var preview: PreviewView
     private lateinit var codeInput: EditText
     private lateinit var pairButton: Button
+    private lateinit var approveButton: Button
+    private var pendingApprovalId: String? = null
+    private var pendingDeviceName: String = ""
     private var payload: PairingPayload? = null
     private var scanning = true
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -117,6 +120,19 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(heading)
         root.addView(status)
+        approveButton = Button(this).apply {
+            text = "Подтвердить разблокировку"
+            visibility = android.view.View.GONE
+            setOnClickListener {
+                val requestId = pendingApprovalId
+                if (requestId == null) {
+                    status.text = "Нет ожидающего запроса на разблокировку."
+                } else {
+                    authenticateApproval(requestId, pendingDeviceName)
+                }
+            }
+        }
+        root.addView(approveButton)
         root.addView(preview)
         root.addView(codeInput)
         root.addView(decodeButton)
@@ -250,19 +266,39 @@ class MainActivity : AppCompatActivity() {
     private fun handleApprovalIntent(intent: android.content.Intent?) {
         if (intent?.action != UnlockForegroundService.ACTION_APPROVE) return
         val requestId = intent.getStringExtra(UnlockForegroundService.EXTRA_REQUEST_ID) ?: return
-        val deviceName = intent.getStringExtra(UnlockForegroundService.EXTRA_DEVICE_NAME).orEmpty()
+        pendingApprovalId = requestId
+        pendingDeviceName = intent.getStringExtra(UnlockForegroundService.EXTRA_DEVICE_NAME).orEmpty()
+        approveButton.visibility = android.view.View.VISIBLE
+        approveButton.isEnabled = true
+        approveButton.text = "Подтвердить разблокировку"
+        status.text = "Компьютер запрашивает разблокировку. Нажми кнопку подтверждения внутри PhoneKey."
+        PhoneKeyDiagnostics.log(this, "Approval request displayed in app button")
+    }
+
+    private fun authenticateApproval(requestId: String, deviceName: String) {
+        approveButton.isEnabled = false
+        approveButton.text = "Ожидание подтверждения…"
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             sendApprovalResult(requestId, false)
+            pendingApprovalId = null
+            approveButton.visibility = android.view.View.GONE
+            approveButton.isEnabled = true
+            status.text = "На телефоне не настроена биометрия или блокировка экрана."
             return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 sendApprovalResult(requestId, true)
+                pendingApprovalId = null
+                approveButton.visibility = android.view.View.GONE
                 status.text = "Запрос PhoneKey подтверждён."
             }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 sendApprovalResult(requestId, false)
+                pendingApprovalId = null
+                approveButton.visibility = android.view.View.GONE
+                approveButton.isEnabled = true
                 status.text = "Запрос PhoneKey отклонён или отменён."
             }
         })
