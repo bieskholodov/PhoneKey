@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class PhoneUdpUnlockClient(
     private val udpPort: Int,
+    private val encryptionKey: String,
     private val passwordKey: String,
     private val pairedDeviceId: String,
     private val approve: (String, (Boolean) -> Unit) -> Unit,
@@ -129,7 +130,7 @@ internal class PhoneUdpUnlockClient(
                 if (request.optString("deviceId") != pairedDeviceId) { PhoneKeyDiagnostics.log(appContext, "TCP unlock request device ID does not match saved pairing"); return }
                 val enc = request.optString("encData")
                 if (enc.length !in 2..8192 || enc.length % 2 != 0) { PhoneKeyDiagnostics.log(appContext, "TCP request encData missing or invalid length=${enc.length}"); return }
-                val plain = try { Crypto.decryptPacket(hexToBytes(enc), passwordKey) } catch (e: Exception) {
+                val plain = try { Crypto.decryptPacket(hexToBytes(enc), encryptionKey) } catch (e: Exception) {
                     PhoneKeyDiagnostics.log(appContext, "Cannot decrypt unlock request: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
                     return
                 }
@@ -156,7 +157,7 @@ internal class PhoneUdpUnlockClient(
                 val response = if (accepted.get()) {
                     val payload = JSONObject().put("unlockToken", token).put("passwordKey", passwordKey)
                         .toString().toByteArray(Charsets.UTF_8)
-                    JSONObject().put("error", "").put("encData", bytesToHex(Crypto.encryptPacket(payload, passwordKey)))
+                    JSONObject().put("error", "").put("encData", bytesToHex(Crypto.encryptPacket(payload, encryptionKey)))
                 } else JSONObject().put("error", "CANCEL").put("encData", "")
                 writePacket(output, PACKET_UNLOCK_RESPONSE, response.toString().toByteArray(Charsets.UTF_8))
                 PhoneKeyDiagnostics.log(appContext, if (accepted.get()) "Unlock response approved and sent" else "Unlock response cancelled and sent")
