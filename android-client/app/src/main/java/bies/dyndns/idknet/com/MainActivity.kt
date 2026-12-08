@@ -1,6 +1,7 @@
 package bies.dyndns.idknet.com
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -118,6 +119,48 @@ class MainActivity : AppCompatActivity() {
         root.addView(codeInput)
         root.addView(decodeButton)
         root.addView(pairButton)
+        val restartButton = Button(this).apply {
+            text = "Перезапустить подключение"
+            setOnClickListener {
+                val saved = SecureStore(this@MainActivity).load()
+                if (saved == null) {
+                    status.text = "Сопряжение не сохранено. Сначала отсканируй новый QR-код."
+                } else {
+                    val stop = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
+                        action = UnlockForegroundService.ACTION_STOP
+                    }
+                    startService(stop)
+                    status.text = "Перезапускаю службу PhoneKey…"
+                    window.decorView.postDelayed({
+                        if (!isFinishing) activateUnlockServer(saved)
+                    }, 700)
+                }
+            }
+        }
+        root.addView(restartButton)
+        val deleteButton = Button(this).apply {
+            text = "Удалить сохранённое сопряжение"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Удалить сопряжение?")
+                    .setMessage("PhoneKey удалит сохранённые ключи с этого телефона и остановит фоновое подключение. Чтобы полностью очистить старую пару, также удали телефон в списке устройств PulseUnlock на Debian.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Удалить") { _, _ ->
+                        val stop = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
+                            action = UnlockForegroundService.ACTION_STOP
+                        }
+                        try { startService(stop) } catch (_: Exception) {}
+                        SecureStore(this@MainActivity).clear()
+                        payload = null
+                        codeInput.setText("")
+                        pairButton.isEnabled = false
+                        scanning = true
+                        status.text = "Сопряжение удалено с телефона. Удали старое устройство в PulseUnlock на Debian и создай новое сопряжение."
+                    }
+                    .show()
+            }
+        }
+        root.addView(deleteButton)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -435,6 +478,17 @@ internal class SecureStore(private val activity: android.content.Context) {
             cipher.init(Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, packed.copyOfRange(0, 12)))
             JSONObject(String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8))
         } catch (_: Exception) { null }
+    }
+
+    fun clear() {
+        activity.getSharedPreferences("phonekey-secure", android.content.Context.MODE_PRIVATE)
+            .edit().remove("paired_device").apply()
+        try {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias("phonekey-pulseunlock-storage-v1")) {
+                ks.deleteEntry("phonekey-pulseunlock-storage-v1")
+            }
+        } catch (_: Exception) {}
     }
 
     fun save(plain: String) {
