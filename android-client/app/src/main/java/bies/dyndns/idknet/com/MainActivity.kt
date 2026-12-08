@@ -149,7 +149,12 @@ class MainActivity : AppCompatActivity() {
                                     action = UnlockForegroundService.ACTION_STOP
                                 }
                                 try { startService(stop) } catch (_: Exception) {}
-                                val start = Intent(this@MainActivity, UnlockForegroundService::class.java)
+                                val start = Intent(this@MainActivity, UnlockForegroundService::class.java).apply {
+                                    putExtra(UnlockForegroundService.EXTRA_KEY, selected.optString("encKey"))
+                                    putExtra(UnlockForegroundService.EXTRA_PASSWORD_KEY, selected.optString("passwordKey"))
+                                    putExtra(UnlockForegroundService.EXTRA_DEVICE_ID, selected.optString("deviceId"))
+                                    putExtra(UnlockForegroundService.EXTRA_DEVICE_NAME, selected.optString("deviceName"))
+                                }
                                 try {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(start) else startService(start)
                                 } catch (_: Exception) {}
