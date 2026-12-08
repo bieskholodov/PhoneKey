@@ -306,13 +306,34 @@ class MainActivity : AppCompatActivity() {
         approveButton.minimumHeight = dp(58)
         approveButton.setPadding(dp(12), dp(10), dp(12), dp(10))
         root.addView(approveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply { bottomMargin = dp(12) })
+        val scanToggle = Button(this).apply {
+            text = "＋   Добавить компьютер"
+            textSize = 15f
+            isAllCaps = false
+            setTextColor(white)
+            background = rounded(panel, android.graphics.Color.rgb(43, 68, 105), 22)
+            minimumHeight = dp(54)
+            setOnClickListener {
+                val opening = scannerFrame.visibility != View.VISIBLE
+                scannerFrame.visibility = if (opening) View.VISIBLE else View.GONE
+                codeInput.visibility = if (opening) View.VISIBLE else View.GONE
+                pairButton.visibility = if (opening) View.VISIBLE else View.GONE
+                text = if (opening) "Закрыть сканер" else "＋   Добавить компьютер"
+                status.text = if (opening) "Наведи камеру на QR-код сопряжения Debian." else "Готов к безопасному подтверждению входа."
+            }
+        }
         val addComputerLabel = TextView(this).apply {
-            text = "СОПРЯЖЕНИЕ НОВОГО КОМПЬЮТЕРА"
+            text = "НАВЕДИТЕ КАМЕРУ НА QR-КОД"
             textSize = 11f
             letterSpacing = 0.07f
             setTextColor(muted)
             setPadding(dp(2), dp(10), 0, dp(8))
+            visibility = View.GONE
         }
+        scannerFrame.visibility = View.GONE
+        codeInput.visibility = View.GONE
+        pairButton.visibility = View.GONE
+        root.addView(scanToggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { bottomMargin = dp(10) })
         root.addView(addComputerLabel)
         root.addView(scannerFrame)
         root.addView(codeInput)
