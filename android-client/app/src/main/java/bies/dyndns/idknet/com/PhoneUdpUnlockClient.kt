@@ -51,7 +51,10 @@ internal class PhoneUdpUnlockClient(
                             val packet = DatagramPacket(buffer, buffer.size)
                             activeSocket.receive(packet)
                             val beacon = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
-                            if (beacon.optString("deviceId") != pairedDeviceId) continue
+                            if (beacon.optString("deviceId") != pairedDeviceId) {
+                                PhoneKeyDiagnostics.log(appContext, "Ignored UDP beacon: device ID does not match saved pairing")
+                                continue
+                            }
                             PhoneKeyDiagnostics.log(appContext, "Matching UDP beacon received")
                             val ip = beacon.optString("pcbuIP")
                             val port = beacon.optInt("pcbuPort", -1)
@@ -104,15 +107,22 @@ internal class PhoneUdpUnlockClient(
                 // is only valid for the desktop server-side/unpaired flow and breaks this handshake.
                 PhoneKeyDiagnostics.log(appContext, "TCP connected; waiting for unlock request")
                 val (id, body) = readPacket(input)
-                if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) { PhoneKeyDiagnostics.log(appContext, "Unexpected packet id=$id or empty request"); return }
+                if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) { PhoneKeyDiagnostics.log(appContext, "Unexpected TCP packet id=$id or empty request; expected 177 (0xB1)"); return }
                 val request = JSONObject(String(body, Charsets.UTF_8))
-                if (request.optString("deviceId") != pairedDeviceId) return
+                if (request.optString("deviceId") != pairedDeviceId) { PhoneKeyDiagnostics.log(appContext, "TCP unlock request device ID does not match saved pairing"); return }
                 val enc = request.optString("encData")
-                if (enc.length !in 2..8192 || enc.length % 2 != 0) return
-                val plain = Crypto.decryptPacket(hexToBytes(enc), passwordKey)
-                val decoded = JSONObject(String(plain, Charsets.UTF_8))
+                if (enc.length !in 2..8192 || enc.length % 2 != 0) { PhoneKeyDiagnostics.log(appContext, "TCP request encData missing or invalid length=${enc.length}"); return }
+                val plain = try { Crypto.decryptPacket(hexToBytes(enc), passwordKey) } catch (e: Exception) {
+                    PhoneKeyDiagnostics.log(appContext, "Cannot decrypt unlock request: ${e.javaClass.simpleName}: ${e.message ?: "no details"}")
+                    return
+                }
+                val decoded = try { JSONObject(String(plain, Charsets.UTF_8)) } catch (e: Exception) {
+                    PhoneKeyDiagnostics.log(appContext, "Decrypted request is not valid JSON: ${e.javaClass.simpleName}")
+                    return
+                }
                 val token = decoded.optString("unlockToken")
-                if (token.length < 32) return
+                if (token.length < 32) { PhoneKeyDiagnostics.log(appContext, "Unlock token missing or too short in decrypted request"); return }
+                PhoneKeyDiagnostics.log(appContext, "Unlock request decrypted; user=${decoded.optString("user")} program=${decoded.optString("program")}")
 
                 val latch = CountDownLatch(1)
                 val accepted = AtomicBoolean(false)
