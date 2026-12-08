@@ -589,16 +589,20 @@ class MainActivity : AppCompatActivity() {
                 payload = parsed
                 runOnUiThread {
                     codeInput.setText(raw)
-                    pairButton.isEnabled = true
-                    status.text = "QR распознан: метод ${parsed.method}. Проверь, что это твой компьютер, затем нажми сопряжение."
+                    status.text = "QR распознан. Автоматически ищу компьютер и выполняю сопряжение…"
+                    // One scan should start pairing immediately; no extra tap is required.
+                    pair(parsed)
                 }
             }
             .addOnCompleteListener { proxy.close() }
     }
 
     private fun parsePayload(input: String): PairingPayload? {
-        val cleaned = input.trim().replace("-", "").replace(" ", "")
-        val jsonText = if (cleaned.startsWith("{")) cleaned else try { Base32.decode(cleaned).toString(Charsets.UTF_8) } catch (_: Exception) { return null }
+        val trimmed = input.trim()
+        // JSON payloads must remain untouched; separators are removed only from Base32 pairing codes.
+        val jsonText = if (trimmed.startsWith("{")) trimmed else try {
+            Base32.decode(trimmed.replace("-", "").replace(" ", "")).toString(Charsets.UTF_8)
+        } catch (_: Exception) { return null }
         return try {
             val j = JSONObject(jsonText)
             val key = j.optString("encKey")
