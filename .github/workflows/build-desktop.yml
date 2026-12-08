@@ -30,10 +30,12 @@ jobs:
       - name: Package Debian DEB
         run: |
           set -euo pipefail
-          VERSION="$(grep -oP '^project\\(pcbu_desktop_all VERSION \\K[0-9.]+' CMakeLists.txt)"
+          VERSION="$(grep -F 'project(pcbu_desktop_all VERSION ' CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')"
+          (cd pkg/build && ./PulseUnlock-x64.AppImage --appimage-extract)
           ROOT="$PWD/pkg/build/deb-root"
-          mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/pulseunlock" "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/256x256/apps"
-          install -m 0755 pkg/build/PulseUnlock-x64.AppImage "$ROOT/opt/pulseunlock/PulseUnlock.AppImage"
+          mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/pulseunlock" "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/256x256/apps"
+          cp -a pkg/build/squashfs-root/. "$ROOT/opt/pulseunlock/"
+          ln -s /opt/pulseunlock/usr/bin/pulseunlock "$ROOT/usr/bin/pulseunlock"
           install -m 0644 desktop/res/icons/icon.png "$ROOT/usr/share/icons/hicolor/256x256/apps/PulseUnlock.png"
           cat > "$ROOT/DEBIAN/control" <<EOF
           Package: pulseunlock
@@ -41,7 +43,7 @@ jobs:
           Section: utils
           Priority: optional
           Architecture: amd64
-          Depends: libfuse2 | libfuse2t64
+          Depends: libpam0g, libcrypt1, libssl3 | libssl3t64, libbluetooth3
           Maintainer: PhoneKey community build
           Description: PulseUnlock desktop application
            Unlock this Debian computer using a paired phone. Cloud pairing is hidden in this build;
@@ -52,7 +54,7 @@ jobs:
           Type=Application
           Name=PulseUnlock
           Comment=Unlock this computer using your phone
-          Exec=/opt/pulseunlock/PulseUnlock.AppImage
+          Exec=/opt/pulseunlock/AppRun
           Icon=PulseUnlock
           Terminal=false
           Categories=Utility;Security;
