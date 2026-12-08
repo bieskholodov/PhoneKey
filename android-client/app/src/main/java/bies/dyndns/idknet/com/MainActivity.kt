@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.view.ViewGroup
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -53,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var codeInput: EditText
     private lateinit var pairButton: Button
     private lateinit var approveButton: Button
+    private lateinit var deletePairingButton: Button
+    private lateinit var diagnosticsButton: Button
     private var pendingApprovalId: String? = null
     private var pendingDeviceName: String = ""
     private var payload: PairingPayload? = null
@@ -144,7 +148,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(preview)
         root.addView(codeInput)
         root.addView(pairButton)
-        val deleteButton = Button(this).apply {
+        deletePairingButton = Button(this).apply {
             text = "Удалить сохранённое сопряжение"
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
@@ -166,9 +170,8 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }
-        root.addView(deleteButton)
 
-        val diagnosticsButton = Button(this).apply {
+        diagnosticsButton = Button(this).apply {
             text = "Диагностика подключения"
             setOnClickListener {
                 val report = PhoneKeyDiagnostics.read(this@MainActivity).ifBlank { "Записей пока нет. Запусти службу или попробуй подключиться." }
@@ -188,7 +191,6 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }
-        root.addView(diagnosticsButton)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -212,6 +214,29 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(Menu.NONE, 9001, Menu.NONE, "Дополнительно")
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == 9001) {
+            AlertDialog.Builder(this)
+                .setTitle("Дополнительно")
+                .setItems(arrayOf("Диагностика подключения", "Удалить сохранённое сопряжение")) { _, which ->
+                    when (which) {
+                        0 -> diagnosticsButton.performClick()
+                        1 -> deletePairingButton.performClick()
+                    }
+                }
+                .setNegativeButton("Закрыть", null)
+                .show()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     private fun activateUnlockServer(response: JSONObject) {
