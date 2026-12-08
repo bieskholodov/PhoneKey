@@ -76,8 +76,10 @@ internal class PhoneUdpUnlockClient(
                 s.soTimeout = 120000
                 val input = DataInputStream(s.getInputStream())
                 val output = DataOutputStream(s.getOutputStream())
-                PhoneKeyDiagnostics.log(appContext, "TCP connected; sending device ID")
-                writePacket(output, PACKET_DEVICE_ID, pairedDeviceId.toByteArray(Charsets.UTF_8))
+                // Official PulseUnlock TCPUnlockClient uses a paired-device connection:
+                // it sends PACKET_ID_UNLOCK_REQUEST (0xB1) first. Sending 0xB0 here
+                // is only valid for the desktop server-side/unpaired flow and breaks this handshake.
+                PhoneKeyDiagnostics.log(appContext, "TCP connected; waiting for unlock request")
                 val (id, body) = readPacket(input)
                 if (id != PACKET_UNLOCK_REQUEST || body.isEmpty()) { PhoneKeyDiagnostics.log(appContext, "Unexpected packet id=$id or empty request"); return }
                 val request = JSONObject(String(body, Charsets.UTF_8))
