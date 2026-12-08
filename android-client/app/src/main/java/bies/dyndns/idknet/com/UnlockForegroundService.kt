@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class UnlockForegroundService : Service() {
     private var server: PhoneUnlockServer? = null
+    private var udpClient: PhoneUdpUnlockClient? = null
     private val pending = ConcurrentHashMap<String, (Boolean) -> Unit>()
 
     override fun onCreate() {
@@ -55,11 +56,14 @@ class UnlockForegroundService : Service() {
         startForeground(NOTIFICATION_ID, serviceNotification())
         try {
             server?.stop()
-            server = PhoneUnlockServer(PORT, key, deviceId) { token, answer ->
+            udpClient?.stop()
+            val requestApproval: (String, (Boolean) -> Unit) -> Unit = { _, answer ->
                 val requestId = UUID.randomUUID().toString()
                 pending[requestId] = answer
                 showApprovalNotification(requestId, deviceName)
-            }.also { it.start() }
+            }
+            server = PhoneUnlockServer(PORT, key, deviceId, requestApproval).also { it.start() }
+            udpClient = PhoneUdpUnlockClient(UDP_PORT, key, deviceId, requestApproval).also { it.start() }
         } catch (_: Exception) {
             stopListener()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -114,6 +118,8 @@ class UnlockForegroundService : Service() {
     private fun stopListener() {
         server?.stop()
         server = null
+        udpClient?.stop()
+        udpClient = null
         pending.values.forEach { it(false) }
         pending.clear()
     }
@@ -137,5 +143,6 @@ class UnlockForegroundService : Service() {
         private const val CHANNEL_ID = "phonekey_unlock"
         private const val NOTIFICATION_ID = 39771
         private const val PORT = 39771
+        private const val UDP_PORT = 39772
     }
 }
